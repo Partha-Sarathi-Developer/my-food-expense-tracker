@@ -8,10 +8,12 @@
 :root{--bg:#f4f7f5;--card:#fff;--text:#17231d;--muted:#6b756f;--primary:#19734a;--border:#dfe7e2;--danger:#c94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .app{max-width:980px;margin:auto;padding:24px 16px 40px}h1{margin:0 0 6px;font-size:clamp(25px,5vw,36px)}.subtitle{margin:0;color:var(--muted)}
-.controls{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}select,button{font:inherit}select{padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff}button{border:0;border-radius:10px;padding:11px 16px;cursor:pointer;font-weight:600}.reset{background:#fff1f1;color:var(--danger);border:1px solid #f0cccc}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08)}.label{color:var(--muted);font-size:13px;margin-bottom:7px}.value{font-size:25px;font-weight:750}.total{background:var(--primary);color:#fff;border-color:var(--primary)}.total .label{color:#d9f0e4}
 .tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
-.row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}.footer{margin-top:16px;text-align:center;color:var(--muted);font-size:12px}
+.row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}
+.history-section{margin-top:24px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:20px}.history-section h3{margin:0 0 12px;font-size:16px}.history-list{display:flex;gap:10px;flex-wrap:wrap}.history-card{background:var(--bg);border:1px solid var(--border);padding:10px 14px;border-radius:10px;cursor:pointer;font-size:13px;transition:all .2s;display:flex;gap:8px;align-items:center}.history-card:hover{border-color:var(--primary)}.history-card.active{background:var(--primary);color:#fff;border-color:var(--primary)}.history-card.active .history-amount{color:#d9f0e4}.history-amount{font-weight:700;color:var(--primary)}
+.footer{margin-top:20px;text-align:center;color:var(--muted);font-size:12px}
 @media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1.2fr .7fr 1fr 1fr .65fr;padding:13px 12px}.row.header{font-size:10px}.food-toggle span{font-size:12px}}
 @media(max-width:500px){.app{padding:18px 10px 30px}.tracker{border-radius:14px}.tracker-head{padding:15px 12px}.row{grid-template-columns:1fr 62px 58px 58px 48px;gap:5px;padding:12px 8px}.row.header{font-size:9px}.date{font-size:11px}.day{font-size:13px}.food-toggle{justify-content:center}.food-toggle span{display:none}.food-toggle input{width:20px;height:20px}.amount{font-size:12px}.stats{gap:8px}.stat{padding:14px}.value{font-size:20px}}
 </style>
@@ -20,38 +22,180 @@
 <div class="app">
 <h1>🍱 Weekday Food Expense Tracker</h1>
 <p class="subtitle">Track your ₹70 afternoon and ₹70 evening outside-food expenses — weekdays only.</p>
-<div class="controls"><select id="month"></select><button class="reset" id="reset">Reset Selected Month</button></div>
+
+<div class="controls">
+  <select id="month"></select>
+  <span class="status-badge" id="statusBadge">Saved automatically</span>
+</div>
+
 <section class="stats">
-<div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
-<div class="stat"><div class="label">Afternoon</div><div class="value" id="afternoonTotal">₹0</div></div>
-<div class="stat"><div class="label">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
-<div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
+  <div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
+  <div class="stat"><div class="label">Afternoon</div><div class="value" id="afternoonTotal">₹0</div></div>
+  <div class="stat"><div class="label">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
+  <div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
 </section>
+
 <section class="tracker">
-<div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Each meal = ₹70</div></div>
-<div class="row header"><div>Date</div><div>Day</div><div>Afternoon</div><div>Evening</div><div>Total</div></div>
-<div id="rows"></div>
+  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Each meal = ₹70</div></div>
+  <div class="row header"><div>Date</div><div>Day</div><div>Afternoon</div><div>Evening</div><div>Total</div></div>
+  <div id="rows"></div>
 </section>
+
+<section class="history-section">
+  <h3>Month History</h3>
+  <div class="history-list" id="historyList"></div>
+</section>
+
 <div class="footer">Data is saved automatically in this browser using LocalStorage.</div>
 </div>
+
 <script>
-const PRICE=70,KEY='weekday_food_expense_tracker_v1',monthSelect=document.getElementById('month'),rows=document.getElementById('rows');
-let data=JSON.parse(localStorage.getItem(KEY)||'{}');
-const now=new Date();
-for(let i=0;i<12;i++){let d=new Date(now.getFullYear(),now.getMonth()+i,1),o=document.createElement('option');o.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');o.textContent=d.toLocaleString('en-IN',{month:'long',year:'numeric'});monthSelect.appendChild(o)}
-monthSelect.value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-function days(key){let [y,m]=key.split('-').map(Number),a=[];for(let n=1;n<=new Date(y,m,0).getDate();n++){let d=new Date(y,m-1,n);if(d.getDay()>=1&&d.getDay()<=5)a.push(d)}return a}
-function id(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
-function render(){
-let key=monthSelect.value,ds=days(key),[y,m]=key.split('-').map(Number),totalA=0,totalE=0,total=0;
-document.getElementById('monthTitle').textContent=new Date(y,m-1,1).toLocaleString('en-IN',{month:'long',year:'numeric'})+' Food Tracker';rows.innerHTML='';
-ds.forEach(d=>{let k=id(d),x=data[k]||{},a=x.afternoon?70:0,e=x.evening?70:0,t=a+e;totalA+=a;totalE+=e;total+=t;
-let r=document.createElement('div');r.className='row';r.innerHTML='<div><div class="day">'+d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+'</div><div class="date">'+d.getFullYear()+'</div></div><div class="day">'+d.toLocaleDateString('en-IN',{weekday:'short'})+'</div><label class="food-toggle"><input type="checkbox" data-id="'+k+'" data-meal="afternoon" '+(x.afternoon?'checked':'')+'><span>₹70</span></label><label class="food-toggle"><input type="checkbox" data-id="'+k+'" data-meal="evening" '+(x.evening?'checked':'')+'><span>₹70</span></label><div class="amount">₹'+t+'</div>';rows.appendChild(r)});
-document.getElementById('weekdayCount').textContent=ds.length;document.getElementById('afternoonTotal').textContent='₹'+totalA.toLocaleString('en-IN');document.getElementById('eveningTotal').textContent='₹'+totalE.toLocaleString('en-IN');document.getElementById('grandTotal').textContent='₹'+total.toLocaleString('en-IN');
-rows.querySelectorAll('input').forEach(i=>i.onchange=()=>{let k=i.dataset.id;if(!data[k])data[k]={};data[k][i.dataset.meal]=i.checked;if(!data[k].afternoon&&!data[k].evening)delete data[k];localStorage.setItem(KEY,JSON.stringify(data));render()})
+const PRICE = 70;
+const KEY = 'weekday_food_expense_tracker_v4';
+const monthSelect = document.getElementById('month');
+const rows = document.getElementById('rows');
+const statusBadge = document.getElementById('statusBadge');
+const historyList = document.getElementById('historyList');
+
+let store = JSON.parse(localStorage.getItem(KEY) || '{}');
+
+// Generate months starting from Current Month moving forward (Ascending Order)
+const now = new Date();
+for(let i = 0; i < 12; i++){
+  let d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+  let val = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  let o = document.createElement('option');
+  o.value = val;
+  o.textContent = d.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+  monthSelect.appendChild(o);
 }
-monthSelect.onchange=render;
-document.getElementById('reset').onclick=()=>{let [y,m]=monthSelect.value.split('-');let p=y+'-'+m+'-';Object.keys(data).forEach(k=>{if(k.startsWith(p))delete data[k]});localStorage.setItem(KEY,JSON.stringify(data));render()};
+
+// Set current month as default selection
+monthSelect.value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+
+function getWeekdays(monthKey) {
+  let [y, m] = monthKey.split('-').map(Number);
+  let daysInMonth = new Date(y, m, 0).getDate();
+  let list = [];
+  for(let day = 1; day <= daysInMonth; day++) {
+    let d = new Date(y, m - 1, day);
+    if(d.getDay() >= 1 && d.getDay() <= 5) list.push(d);
+  }
+  return list;
+}
+
+function formatDateKey(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function renderHistory() {
+  historyList.innerHTML = '';
+  Array.from(monthSelect.options).forEach(opt => {
+    let mKey = opt.value;
+    let mData = store[mKey] || {};
+    let monthTotal = 0;
+    
+    Object.values(mData).forEach(dayObj => {
+      if(dayObj.afternoon) monthTotal += PRICE;
+      if(dayObj.evening) monthTotal += PRICE;
+    });
+
+    let card = document.createElement('div');
+    card.className = 'history-card' + (mKey === monthSelect.value ? ' active' : '');
+    card.innerHTML = `<span>${opt.textContent}</span> <span class="history-amount">₹${monthTotal.toLocaleString('en-IN')}</span>`;
+    card.onclick = () => {
+      monthSelect.value = mKey;
+      render();
+    };
+    historyList.appendChild(card);
+  });
+}
+
+function render() {
+  let currentMonthKey = monthSelect.value;
+  let [y, m] = currentMonthKey.split('-').map(Number);
+  let weekdays = getWeekdays(currentMonthKey);
+  
+  if(!store[currentMonthKey]) {
+    store[currentMonthKey] = {};
+  }
+  let monthData = store[currentMonthKey];
+
+  document.getElementById('monthTitle').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) + ' Food Tracker';
+  rows.innerHTML = '';
+
+  let totalA = 0, totalE = 0, grandTotal = 0;
+
+  weekdays.forEach(d => {
+    let dateKey = formatDateKey(d);
+    let dayRecord = monthData[dateKey] || { afternoon: false, evening: false };
+    
+    let aPrice = dayRecord.afternoon ? PRICE : 0;
+    let ePrice = dayRecord.evening ? PRICE : 0;
+    let dayTotal = aPrice + ePrice;
+
+    totalA += aPrice;
+    totalE += ePrice;
+    grandTotal += dayTotal;
+
+    let row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `
+      <div>
+        <div class="day">${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</div>
+        <div class="date">${d.getFullYear()}</div>
+      </div>
+      <div class="day">${d.toLocaleDateString('en-IN', { weekday: 'short' })}</div>
+      <label class="food-toggle">
+        <input type="checkbox" data-date="${dateKey}" data-meal="afternoon" ${dayRecord.afternoon ? 'checked' : ''}>
+        <span>₹70</span>
+      </label>
+      <label class="food-toggle">
+        <input type="checkbox" data-date="${dateKey}" data-meal="evening" ${dayRecord.evening ? 'checked' : ''}>
+        <span>₹70</span>
+      </label>
+      <div class="amount">₹${dayTotal}</div>
+    `;
+    rows.appendChild(row);
+  });
+
+  document.getElementById('weekdayCount').textContent = weekdays.length;
+  document.getElementById('afternoonTotal').textContent = '₹' + totalA.toLocaleString('en-IN');
+  document.getElementById('eveningTotal').textContent = '₹' + totalE.toLocaleString('en-IN');
+  document.getElementById('grandTotal').textContent = '₹' + grandTotal.toLocaleString('en-IN');
+
+  if(grandTotal === 0) {
+    statusBadge.textContent = 'New month — No expenses recorded yet';
+    statusBadge.style.background = '#f2f4f6';
+    statusBadge.style.color = '#5c6873';
+    statusBadge.style.borderColor = '#d1d8dd';
+  } else {
+    statusBadge.textContent = 'Saved automatically';
+    statusBadge.style.background = '#e8f5ed';
+    statusBadge.style.color = '#19734a';
+    statusBadge.style.borderColor = '#c8ebda';
+  }
+
+  rows.querySelectorAll('input').forEach(chk => {
+    chk.onchange = (e) => {
+      let dKey = e.target.dataset.date;
+      let meal = e.target.dataset.meal;
+
+      if(!store[currentMonthKey][dKey]) {
+        store[currentMonthKey][dKey] = { afternoon: false, evening: false };
+      }
+
+      store[currentMonthKey][dKey][meal] = e.target.checked;
+
+      localStorage.setItem(KEY, JSON.stringify(store));
+      render();
+    };
+  });
+
+  renderHistory();
+}
+
+monthSelect.onchange = render;
 render();
 </script>
 </body>
