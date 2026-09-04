@@ -8,7 +8,7 @@
 :root{--bg:#f4f7f5;--card:#fff;--text:#17231d;--muted:#6b756f;--primary:#19734a;--border:#dfe7e2;--danger:#c94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .app{max-width:980px;margin:auto;padding:24px 16px 40px}h1{margin:0 0 6px;font-size:clamp(25px,5vw,36px)}.subtitle{margin:0;color:var(--muted)}
-.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select,.download-button{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.download-button{color:#fff;background:var(--primary);border-color:var(--primary)}.download-button:hover{background:#145c3b}.status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08)}.label{color:var(--muted);font-size:13px;margin-bottom:7px}.value{font-size:25px;font-weight:750}.total{background:var(--primary);color:#fff;border-color:var(--primary)}.total .label{color:#d9f0e4}
 .tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
 .row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}
@@ -21,10 +21,11 @@
 <body>
 <div class="app">
 <h1>🍱 Weekday Food Expense Tracker</h1>
-<p class="subtitle">Track your ₹70 afternoon and ₹70 evening outside-food expenses — weekdays only.</p>
+<p class="subtitle">Track your ₹70 afternoon and ₹80 evening outside-food expenses — weekdays only.</p>
 
 <div class="controls">
   <select id="month"></select>
+  <button class="download-button" id="downloadExcel" type="button">Download Excel</button>
   <span class="status-badge" id="statusBadge">Saved automatically</span>
 </div>
 
@@ -36,7 +37,7 @@
 </section>
 
 <section class="tracker">
-  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Each meal = ₹70</div></div>
+  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Afternoon = ₹70 · Evening = ₹80</div></div>
   <div class="row header"><div>Date</div><div>Day</div><div>Afternoon</div><div>Evening</div><div>Total</div></div>
   <div id="rows"></div>
 </section>
@@ -50,12 +51,14 @@
 </div>
 
 <script>
-const PRICE = 70;
+const AFTERNOON_PRICE = 70;
+const EVENING_PRICE = 80;
 const KEY = 'weekday_food_expense_tracker_v4';
 const monthSelect = document.getElementById('month');
 const rows = document.getElementById('rows');
 const statusBadge = document.getElementById('statusBadge');
 const historyList = document.getElementById('historyList');
+const downloadExcel = document.getElementById('downloadExcel');
 
 let store = JSON.parse(localStorage.getItem(KEY) || '{}');
 
@@ -96,8 +99,8 @@ function renderHistory() {
     let monthTotal = 0;
     
     Object.values(mData).forEach(dayObj => {
-      if(dayObj.afternoon) monthTotal += PRICE;
-      if(dayObj.evening) monthTotal += PRICE;
+      if(dayObj.afternoon) monthTotal += AFTERNOON_PRICE;
+      if(dayObj.evening) monthTotal += EVENING_PRICE;
     });
 
     let card = document.createElement('div');
@@ -130,8 +133,8 @@ function render() {
     let dateKey = formatDateKey(d);
     let dayRecord = monthData[dateKey] || { afternoon: false, evening: false };
     
-    let aPrice = dayRecord.afternoon ? PRICE : 0;
-    let ePrice = dayRecord.evening ? PRICE : 0;
+    let aPrice = dayRecord.afternoon ? AFTERNOON_PRICE : 0;
+    let ePrice = dayRecord.evening ? EVENING_PRICE : 0;
     let dayTotal = aPrice + ePrice;
 
     totalA += aPrice;
@@ -148,11 +151,11 @@ function render() {
       <div class="day">${d.toLocaleDateString('en-IN', { weekday: 'short' })}</div>
       <label class="food-toggle">
         <input type="checkbox" data-date="${dateKey}" data-meal="afternoon" ${dayRecord.afternoon ? 'checked' : ''}>
-        <span>₹70</span>
+        <span>₹${AFTERNOON_PRICE}</span>
       </label>
       <label class="food-toggle">
         <input type="checkbox" data-date="${dateKey}" data-meal="evening" ${dayRecord.evening ? 'checked' : ''}>
-        <span>₹70</span>
+        <span>₹${EVENING_PRICE}</span>
       </label>
       <div class="amount">₹${dayTotal}</div>
     `;
@@ -196,6 +199,40 @@ function render() {
 }
 
 monthSelect.onchange = render;
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+}
+
+function exportToExcel() {
+  let monthKey = monthSelect.value;
+  let [year, month] = monthKey.split('-').map(Number);
+  let monthData = store[monthKey] || {};
+  let weekdays = getWeekdays(monthKey);
+  let totalAfternoon = 0;
+  let totalEvening = 0;
+  let tableRows = weekdays.map(date => {
+    let dateKey = formatDateKey(date);
+    let dayRecord = monthData[dateKey] || { afternoon: false, evening: false };
+    let afternoon = dayRecord.afternoon ? AFTERNOON_PRICE : 0;
+    let evening = dayRecord.evening ? EVENING_PRICE : 0;
+    totalAfternoon += afternoon;
+    totalEvening += evening;
+    return `<tr><td>${date.toLocaleDateString('en-IN')}</td><td>${date.toLocaleDateString('en-IN', { weekday: 'long' })}</td><td>${afternoon}</td><td>${evening}</td><td>${afternoon + evening}</td></tr>`;
+  }).join('');
+  let monthName = new Date(year, month - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+  let workbook = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><h2>${escapeHtml(monthName)} Food Expenses</h2><table border="1"><thead><tr><th>Date</th><th>Day</th><th>Afternoon (Rs)</th><th>Evening (Rs)</th><th>Total (Rs)</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr><th colspan="2">Total</th><th>${totalAfternoon}</th><th>${totalEvening}</th><th>${totalAfternoon + totalEvening}</th></tr></tfoot></table></body></html>`;
+  let blob = new Blob([workbook], { type: 'application/vnd.ms-excel' });
+  let link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `food-expenses-${monthKey}.xls`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+downloadExcel.onclick = exportToExcel;
 render();
 </script>
 </body>
