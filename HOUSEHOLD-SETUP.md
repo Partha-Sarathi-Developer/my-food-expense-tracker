@@ -49,4 +49,4 @@ Do not skip step 3. Without the rules your data is either closed to everyone (pr
 
 - `npm test` runs the split-logic unit tests.
 - `node tests/e2e-household.cjs` runs the three-person Demo-mode flow in a browser (see the file header).
-- The Firestore rules have not been run against the Firebase emulator in this repository; test them there before relying on them.
+- `npm install` then `npm run test:rules` runs 16 tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, and that the documents the app writes are accepted. The emulator needs no Firebase account or project.
