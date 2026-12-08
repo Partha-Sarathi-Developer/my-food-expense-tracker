@@ -3,6 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/split.test.js"
+    "test": "node --test tests/split.test.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-household \"node --test tests/firestore-rules.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^13.35.1"
+  },
+  "overrides": {
+    "universal-analytics": {
+      "uuid": "8.3.2"
+    }
   }
 }

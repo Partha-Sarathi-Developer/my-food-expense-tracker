@@ -15,6 +15,13 @@ service cloud.firestore {
         && exists(memberPath(hid, request.auth.uid))
         && get(memberPath(hid, request.auth.uid)).data.status == 'active';
     }
+    // Same check, but as the data will be AFTER the current batch commits (the first audit entry is written
+    // in the same batch that creates the owner's member document).
+    function isMemberAfter(hid) {
+      return signedIn()
+        && existsAfter(memberPath(hid, request.auth.uid))
+        && getAfter(memberPath(hid, request.auth.uid)).data.status == 'active';
+    }
     function isOwner(hid) { return isMember(hid) && get(hhPath(hid)).data.ownerUid == request.auth.uid; }
 
     function isPaise(v) { return v is int && v >= 0 && v <= 1000000000; }
@@ -139,7 +146,7 @@ service cloud.firestore {
       // Append-only history of who changed what.
       match /audit/{id} {
         allow read: if isOwner(hid);
-        allow create: if isMember(hid) && request.resource.data.actor == request.auth.uid
+        allow create: if (isMember(hid) || isMemberAfter(hid)) && request.resource.data.actor == request.auth.uid
           && request.resource.data.keys().hasOnly(['actor', 'action', 'detail', 'at']);
         allow update, delete: if false;
       }
