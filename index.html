@@ -53,6 +53,20 @@
 .bills-note{font-size:12px;color:var(--muted);margin-top:6px}
 .bills-list{list-style:none;margin:12px 0 0;padding:0}.bills-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #edf1ee;font-size:14px}
 .bills-item-label{overflow-wrap:anywhere}.bills-del{font:inherit;min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--danger);cursor:pointer}
+/* Combined Monthly Total card - additive, comb- prefixed */
+.comb-card{margin-top:24px;background:#fff;border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
+.comb-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.comb-head h3{margin:0;font-size:18px}.comb-head .comb-month{font-size:13px;color:var(--muted);font-weight:600}
+.comb-total{font-size:clamp(30px,7vw,44px);font-weight:800;color:var(--primary);margin:8px 0 4px;line-height:1.1}
+.comb-chip{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--border);background:#f2f4f6;color:#5c6873}
+.comb-chip.up{background:#fdecec;color:#a33a3a;border-color:#f3c9c9}.comb-chip.down{background:#e8f5ed;color:#19734a;border-color:#c8ebda}
+.comb-rows{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
+.comb-row{display:block;width:100%;text-align:left;font:inherit;color:var(--text);background:#fafcfb;border:1px solid var(--border);border-radius:12px;padding:10px 12px;cursor:pointer;min-height:44px}
+.comb-row:hover{border-color:var(--primary)}.comb-row:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.comb-row-top{display:flex;justify-content:space-between;gap:10px;font-size:14px}.comb-row-top .comb-amt{font-weight:700}
+.comb-row.missing .comb-amt{color:#a3ada7;font-weight:600}
+.comb-bar{display:block;height:6px;border-radius:999px;background:#e8f5ed;margin-top:8px;overflow:hidden}.comb-bar>span{display:block;height:100%;background:var(--primary);border-radius:999px}
+.comb-note{font-size:12px;color:var(--muted);margin-top:10px}
 </style>
 </head>
 <body>
@@ -85,6 +99,14 @@
 <section class="history-section">
   <h3>Month History</h3>
   <div class="history-list" id="historyList"></div>
+</section>
+
+<section class="comb-card" aria-labelledby="combHeading">
+  <div class="comb-head"><h3 id="combHeading">Combined Monthly Total</h3><span class="comb-month" id="combMonth"></span></div>
+  <div class="comb-total" id="combTotal" aria-live="polite"></div>
+  <span class="comb-chip" id="combChip"></span>
+  <ul class="comb-rows" id="combRows"></ul>
+  <div class="comb-note">Includes food, room rent + water, electricity, ACT Fibre monthly share (₹2,474.46 ÷ 3) and other expenses.</div>
 </section>
 
 <section class="bills-section" aria-labelledby="billsHeading">
@@ -534,6 +556,7 @@ render();
       list.appendChild(li);
     });
     $('otherTotal').textContent = fmt(total);
+    updateCombined(key);                                    // keep the combined card in sync
   }
 
   $('otherForm').addEventListener('submit', ev => {
@@ -565,6 +588,86 @@ render();
   $('actAmount').textContent = fmt(toPaise(ACT_QUARTER));
   $('actMonthly').textContent = fmt(Math.round(toPaise(ACT_QUARTER) / 3));
 
+  // --- Combined monthly total (all values in paise) ---
+  // Food comes from the existing meal tracker's in-memory `store`; everything else from `bills`.
+  function foodPaise(key) {
+    let total = 0;
+    try {
+      const days = (typeof store !== 'undefined' && store[key]) || {};
+      Object.values(days).forEach(d => {
+        if (d && d.afternoon) total += toPaise(AFTERNOON_PRICE);
+        if (d && d.evening) total += toPaise(EVENING_PRICE);
+      });
+    } catch (e) { /* meal data unavailable: treat as not entered */ }
+    return total;
+  }
+  function monthTotals(key) {
+    const m = monthData(key);
+    const food = foodPaise(key);
+    const elecRaw = m.electricity && Number.isFinite(m.electricity.billAmount) ? toPaise(m.electricity.billAmount) : null;
+    const other = (Array.isArray(m.otherExpenses) ? m.otherExpenses : [])
+      .reduce((sum, it) => sum + (it && isPositive(it.amount) ? toPaise(it.amount) : 0), 0);
+    const rent = toPaise(RENT) + toPaise(WATER);
+    const act = Math.round(toPaise(ACT_QUARTER) / 3);          // monthly share of the 3-month plan
+    return {
+      food, rent, elec: elecRaw, act, other,
+      total: food + rent + (elecRaw || 0) + act + other,
+      hasVariable: food > 0 || elecRaw != null || other > 0       // fixed charges alone are not "data"
+    };
+  }
+  const prevMonthKey = key => {
+    const [y, mo] = key.split('-').map(Number);
+    const d = new Date(y, mo - 2, 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  };
+  function updateCombined(key) {
+    const t = monthTotals(key);
+    const [y, mo] = key.split('-').map(Number);
+    $('combMonth').textContent = new Date(y, mo - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+    $('combTotal').textContent = fmt(t.total);
+
+    const parts = [
+      ['Food (meals)', t.food, t.food > 0, '.tracker'],
+      ['Room rent + water', t.rent, true, '#rentHeading'],
+      ['Electricity bill', t.elec || 0, t.elec != null, '#elecHeading'],
+      ['ACT Fibre (monthly share)', t.act, true, '#actHeading'],
+      ['Other expenses', t.other, t.other > 0, '#otherHeading']
+    ];
+    $('combTotal').title = parts.filter(p => p[2]).map(p => fmt(p[1])).join(' + ') + ' = ' + fmt(t.total);
+    const list = $('combRows');
+    list.innerHTML = '';
+    parts.forEach(([label, amt, present, target]) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'comb-row' + (present ? '' : ' missing');
+      btn.setAttribute('aria-label', label + ': ' + (present ? fmt(amt) : 'not entered') + '. Go to section.');
+      const top = document.createElement('span'); top.className = 'comb-row-top';
+      const l = document.createElement('span'); l.textContent = label;
+      const a = document.createElement('span'); a.className = 'comb-amt'; a.textContent = present ? fmt(amt) : 'Not entered';
+      top.append(l, a);
+      const bar = document.createElement('span'); bar.className = 'comb-bar';
+      const fill = document.createElement('span');
+      fill.style.width = (t.total > 0 && present ? (amt / t.total) * 100 : 0).toFixed(1) + '%';
+      bar.appendChild(fill);
+      btn.append(top, bar);
+      btn.onclick = () => { const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+
+    // Comparison with the previous calendar month, only when that month has real (non-fixed) data.
+    const chip = $('combChip');
+    const prev = monthTotals(prevMonthKey(key));
+    chip.className = 'comb-chip';
+    if (!prev.hasVariable) { chip.textContent = 'No earlier month to compare'; return; }
+    const diff = t.total - prev.total;
+    if (diff === 0) { chip.textContent = 'Same as previous month'; return; }
+    const pct = (Math.abs(diff) / prev.total) * 100;
+    chip.classList.add(diff > 0 ? 'up' : 'down');
+    chip.textContent = (diff > 0 ? '↑ ' : '↓ ') + fmt(Math.abs(diff)) + ' (' + pct.toFixed(2) + '%) ' + (diff > 0 ? 'higher' : 'lower') + ' than previous month';
+  }
+
   // --- Month sync ---
   function refresh() {
     const key = monthSel.value;
@@ -582,6 +685,7 @@ render();
     const key = monthSel.value;
     persistElectricity(key);
     renderElectricity(key);
+    updateCombined(key);
   }));
 
   // The existing tracker re-renders (and rewrites #monthTitle) on every month change,
