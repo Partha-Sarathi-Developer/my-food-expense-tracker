@@ -32,6 +32,27 @@
 .footer{margin-top:20px;text-align:center;color:var(--muted);font-size:12px}
 @media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1.2fr .7fr 1fr 1fr .65fr;padding:13px 12px}.row.header{font-size:10px}.food-toggle span{font-size:12px}}
 @media(max-width:500px){.app{padding:18px 10px 30px}.tracker{border-radius:14px}.tracker-head{padding:15px 12px}.row{grid-template-columns:1fr 62px 58px 58px 48px;gap:5px;padding:12px 8px}.row.header{font-size:9px}.date{font-size:11px}.day{font-size:13px}.food-toggle{justify-content:center}.food-toggle span{display:none}.food-toggle input{width:20px;height:20px}.amount{font-size:12px}.stats{gap:8px}.stat{padding:14px}.value{font-size:20px}}
+/* Monthly Bills (rent, electricity, ACT Fibre, other expenses) - additive, bills- prefixed */
+.bills-section{margin-top:24px}.bills-section>h3{margin:0 0 12px;font-size:18px}
+.bills-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.bills-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08);min-width:0}
+.bills-card h4{margin:0 0 12px;font-size:15px}
+.bills-line{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;color:var(--muted)}
+.bills-line strong{color:var(--text)}
+.bills-total{display:flex;justify-content:space-between;gap:10px;margin-top:8px;padding-top:10px;border-top:1px solid var(--border);font-weight:750;font-size:18px;color:var(--primary)}
+.bills-card fieldset{border:0;margin:0;padding:0;min-width:0}.bills-card legend{padding:0;margin:0 0 10px;font-size:15px;font-weight:700}
+.bills-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px;color:var(--muted)}
+.bills-field input{font:inherit;color:var(--text);min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;width:100%}
+.bills-field input:focus-visible,.bills-btn:focus-visible,.bills-del:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.bills-field input[aria-invalid="true"]{border-color:var(--danger)}
+.bills-err{color:var(--danger);font-size:12px}
+.bills-warn{background:#fff7e6;border:1px solid #f1d9a6;color:#7a5200;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
+.bills-btn{font:inherit;min-height:44px;padding:10px 16px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:#fff;font-weight:600;cursor:pointer}.bills-btn:hover{background:#145c3b}
+.bills-badge{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--border);background:#f2f4f6;color:#5c6873}
+.bills-badge.up{background:#fdecec;color:#a33a3a;border-color:#f3c9c9}.bills-badge.down{background:#e8f5ed;color:#19734a;border-color:#c8ebda}
+.bills-note{font-size:12px;color:var(--muted);margin-top:6px}
+.bills-list{list-style:none;margin:12px 0 0;padding:0}.bills-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #edf1ee;font-size:14px}
+.bills-item-label{overflow-wrap:anywhere}.bills-del{font:inherit;min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--danger);cursor:pointer}
 </style>
 </head>
 <body>
@@ -64,6 +85,54 @@
 <section class="history-section">
   <h3>Month History</h3>
   <div class="history-list" id="historyList"></div>
+</section>
+
+<section class="bills-section" aria-labelledby="billsHeading">
+  <h3 id="billsHeading">Monthly Bills <small id="billsMonth" style="font-weight:600;color:var(--muted);font-size:12px"></small></h3>
+  <div class="bills-grid">
+    <article class="bills-card" aria-labelledby="rentHeading">
+      <h4 id="rentHeading">Room Rent</h4>
+      <div class="bills-line"><span>Rent</span><strong id="rentAmount"></strong></div>
+      <div class="bills-line"><span>Water charge</span><strong id="waterAmount"></strong></div>
+      <div class="bills-total"><span>Total</span><span id="rentTotal"></span></div>
+    </article>
+
+    <article class="bills-card" aria-labelledby="elecHeading">
+      <fieldset>
+        <legend id="elecHeading">Current Bill</legend>
+        <div class="bills-field"><label for="prevReading">Previous meter reading</label>
+          <input id="prevReading" type="number" inputmode="decimal" min="0" step="any" aria-describedby="prevErr"><span class="bills-err" id="prevErr"></span></div>
+        <div class="bills-field"><label for="currReading">Current meter reading</label>
+          <input id="currReading" type="number" inputmode="decimal" min="0" step="any" aria-describedby="currErr"><span class="bills-err" id="currErr" role="alert"></span></div>
+      </fieldset>
+      <div id="elecWarn" role="alert"></div>
+      <div id="elecResult" aria-live="polite"></div>
+    </article>
+
+    <article class="bills-card" aria-labelledby="actHeading">
+      <h4 id="actHeading">ACT Fibre</h4>
+      <div class="bills-line"><span>Amount (3 months)</span><strong id="actAmount"></strong></div>
+      <div class="bills-total"><span>Monthly share</span><span id="actMonthly"></span></div>
+      <div class="bills-note">Fixed plan covering a three-month period.</div>
+    </article>
+
+    <article class="bills-card" aria-labelledby="otherHeading">
+      <form id="otherForm" novalidate>
+        <fieldset>
+          <legend id="otherHeading">Other Expense</legend>
+          <div class="bills-field"><label for="otherLabel">Description</label>
+            <input id="otherLabel" type="text" maxlength="80" autocomplete="off" aria-describedby="otherLabelErr"><span class="bills-err" id="otherLabelErr" role="alert"></span></div>
+          <div class="bills-field"><label for="otherAmount">Amount (₹)</label>
+            <input id="otherAmount" type="number" inputmode="decimal" min="0" step="0.01" aria-describedby="otherAmountErr"><span class="bills-err" id="otherAmountErr" role="alert"></span></div>
+          <div class="bills-field"><label for="otherDate">Date (optional)</label>
+            <input id="otherDate" type="date"></div>
+          <button class="bills-btn" type="submit">Save expense</button>
+        </fieldset>
+      </form>
+      <ul class="bills-list" id="otherList" aria-label="Saved other expenses"></ul>
+      <div class="bills-total"><span>Subtotal</span><span id="otherTotal" aria-live="polite"></span></div>
+    </article>
+  </div>
 </section>
 
 <div class="footer">Data is saved automatically in this browser using LocalStorage.</div>
@@ -348,6 +417,178 @@ function exportToExcel() {
 
 downloadExcel.onclick = exportToExcel;
 render();
+</script>
+<script>
+/* Monthly Bills: rent, electricity, ACT Fibre, other expenses.
+   Self-contained and additive: separate storage key; follows the month chosen in the existing tracker. */
+(() => {
+  const BILLS_KEY = 'weekday_food_expense_tracker_bills_v1';
+  const RENT = 7000, WATER = 300, RATE = 8, ACT_QUARTER = 2474.46;
+
+  const $ = id => document.getElementById(id);
+  const monthSel = $('month');
+
+  // Money is handled in paise (integers) to avoid floating-point drift; always shown with 2 decimals.
+  const toPaise = n => Math.round(n * 100);
+  const fmt = paise => '₹' + (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const isPositive = v => Number.isFinite(v) && v > 0;
+  const num = el => (el.value.trim() === '' ? NaN : Number(el.value));
+
+  // Safe load: bad data never breaks the page; the raw value is backed up before it could be overwritten.
+  let bills = {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BILLS_KEY) || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) bills = parsed;
+  } catch (err) {
+    try { localStorage.setItem(BILLS_KEY + '_corrupt_backup', localStorage.getItem(BILLS_KEY)); } catch (e) {}
+  }
+  const save = () => { try { localStorage.setItem(BILLS_KEY, JSON.stringify(bills)); } catch (e) {} };
+  const monthData = key => (bills[key] && typeof bills[key] === 'object' ? bills[key] : {});
+  const ensure = key => (bills[key] = monthData(key));
+
+  // Latest saved month before `key` that has a reading / a bill (used for prefill and comparison).
+  const earlierKeys = key => Object.keys(bills).filter(k => /^\d{4}-\d{2}$/.test(k) && k < key).sort().reverse();
+  const lastReading = key => { for (const k of earlierKeys(key)) { const r = monthData(k).electricity?.currentReading; if (isPositive(r)) return r; } return null; };
+  const lastBill = key => { for (const k of earlierKeys(key)) { const b = monthData(k).electricity?.billAmount; if (Number.isFinite(b)) return b; } return null; };
+
+  // --- Electricity calculation (units * rate) with validation and comparison ---
+  function calcBill(prev, curr, prevBill) {
+    if (!isPositive(prev)) return { warning: 'Previous meter reading is missing, so the bill calculation was skipped.' };
+    if (Number.isNaN(curr)) return {};                       // nothing entered yet
+    if (!isPositive(curr)) return { error: 'Enter a positive current reading.' };
+    if (curr < prev) return { error: 'Current reading cannot be below the previous reading.' };
+    const units = curr - prev;
+    const bill = toPaise(units * RATE);
+    const diff = prevBill == null ? null : bill - toPaise(prevBill);
+    const pct = diff == null || toPaise(prevBill) === 0 ? null : (diff / toPaise(prevBill)) * 100;
+    return { units, bill, diff, pct };
+  }
+
+  function setInvalid(input, errEl, msg) {
+    errEl.textContent = msg || '';
+    if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  }
+
+  function renderElectricity(key) {
+    const prevEl = $('prevReading'), currEl = $('currReading');
+    const prev = num(prevEl), curr = num(currEl);
+    setInvalid(prevEl, $('prevErr'), !Number.isNaN(prev) && !isPositive(prev) ? 'Enter a positive number.' : '');
+    const prevBill = lastBill(key);
+    const r = calcBill(prev, curr, prevBill);
+    setInvalid(currEl, $('currErr'), r.error);
+    $('elecWarn').innerHTML = r.warning ? '<div class="bills-warn"></div>' : '';
+    if (r.warning) $('elecWarn').firstChild.textContent = r.warning;
+
+    const out = $('elecResult');
+    if (r.bill == null) { out.innerHTML = ''; return; }
+    let cmp = 'No previous bill to compare';
+    let cls = '';
+    if (r.diff != null) {
+      const sign = r.diff > 0 ? '↑ ' : r.diff < 0 ? '↓ ' : '';
+      const pctTxt = r.pct == null ? '' : ' (' + Math.abs(r.pct).toFixed(2) + '%)';
+      cmp = r.diff === 0 ? 'Same as previous bill (' + fmt(toPaise(prevBill)) + ')'
+        : sign + fmt(Math.abs(r.diff)) + pctTxt + (r.diff > 0 ? ' higher' : ' lower') + ' than previous bill ' + fmt(toPaise(prevBill));
+      cls = r.diff > 0 ? 'up' : r.diff < 0 ? 'down' : '';
+    }
+    out.innerHTML = '<div class="bills-line"><span>Units consumed</span><strong id="unitsOut"></strong></div>' +
+      '<div class="bills-line"><span>Rate per unit</span><strong>' + fmt(toPaise(RATE)) + '</strong></div>' +
+      '<div class="bills-total"><span>Bill</span><span id="billOut"></span></div>' +
+      '<span class="bills-badge ' + cls + '" id="cmpOut"></span>';
+    $('unitsOut').textContent = r.units.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    $('billOut').textContent = fmt(r.bill);
+    $('cmpOut').textContent = cmp;
+  }
+
+  function persistElectricity(key) {
+    const prev = num($('prevReading')), curr = num($('currReading'));
+    const calc = calcBill(prev, curr, null);
+    const d = ensure(key);
+    const e = (d.electricity = d.electricity && typeof d.electricity === 'object' ? d.electricity : {});
+    // Only valid values are saved, so bad input can never overwrite good data.
+    if (isPositive(prev)) e.previousReading = prev;
+    if (calc.bill != null) { e.currentReading = curr; e.billAmount = calc.bill / 100; }
+    save();
+  }
+
+  // --- Other expenses ---
+  function renderOther(key) {
+    const list = $('otherList');
+    const items = Array.isArray(monthData(key).otherExpenses) ? monthData(key).otherExpenses : [];
+    list.innerHTML = '';
+    let total = 0;
+    items.forEach(it => {
+      if (!it || !isPositive(it.amount)) return;           // ignore malformed records
+      total += toPaise(it.amount);
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.className = 'bills-item-label';
+      label.textContent = (it.date ? it.date + ' · ' : '') + it.label + ' — ' + fmt(toPaise(it.amount));
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'bills-del'; del.textContent = '✕';
+      del.setAttribute('aria-label', 'Delete ' + it.label);
+      del.onclick = () => {
+        bills[key].otherExpenses = items.filter(x => x !== it);
+        save(); renderOther(key);
+      };
+      li.append(label, del);
+      list.appendChild(li);
+    });
+    $('otherTotal').textContent = fmt(total);
+  }
+
+  $('otherForm').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const key = monthSel.value;
+    const labelEl = $('otherLabel'), amtEl = $('otherAmount');
+    const label = labelEl.value.trim(), amount = num(amtEl);
+    const labelErr = label ? '' : 'Enter a description.';
+    const amtErr = isPositive(amount) ? '' : 'Enter a positive amount.';
+    setInvalid(labelEl, $('otherLabelErr'), labelErr);
+    setInvalid(amtEl, $('otherAmountErr'), amtErr);
+    if (labelErr || amtErr) { (labelErr ? labelEl : amtEl).focus(); return; }
+    const d = ensure(key);
+    if (!Array.isArray(d.otherExpenses)) d.otherExpenses = [];
+    d.otherExpenses.push({
+      id: window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
+      label, amount: toPaise(amount) / 100, date: $('otherDate').value || null
+    });
+    save();
+    labelEl.value = ''; amtEl.value = ''; $('otherDate').value = '';
+    renderOther(key);
+    labelEl.focus();
+  });
+
+  // --- Fixed cards (rent and ACT Fibre) ---
+  $('rentAmount').textContent = fmt(toPaise(RENT));
+  $('waterAmount').textContent = fmt(toPaise(WATER));
+  $('rentTotal').textContent = fmt(toPaise(RENT) + toPaise(WATER));
+  $('actAmount').textContent = fmt(toPaise(ACT_QUARTER));
+  $('actMonthly').textContent = fmt(Math.round(toPaise(ACT_QUARTER) / 3));
+
+  // --- Month sync ---
+  function refresh() {
+    const key = monthSel.value;
+    $('billsMonth').textContent = key;
+    const e = monthData(key).electricity || {};
+    const prevEl = $('prevReading'), currEl = $('currReading');
+    // Previous reading: this month's saved value, else last month's current reading.
+    const prefill = isPositive(e.previousReading) ? e.previousReading : lastReading(key);
+    prevEl.value = prefill == null ? '' : prefill;
+    currEl.value = isPositive(e.currentReading) ? e.currentReading : '';
+    renderElectricity(key);
+    renderOther(key);
+  }
+  ['prevReading', 'currReading'].forEach(id => $(id).addEventListener('input', () => {
+    const key = monthSel.value;
+    persistElectricity(key);
+    renderElectricity(key);
+  }));
+
+  // The existing tracker re-renders (and rewrites #monthTitle) on every month change,
+  // including history-card clicks that fire no change event; observing it keeps this section in sync.
+  new MutationObserver(refresh).observe($('monthTitle'), { childList: true, characterData: true, subtree: true });
+  refresh();
+})();
 </script>
 </body>
 </html>
