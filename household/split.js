@@ -1,0 +1,119 @@
+// Pure money logic for the household feature. No DOM, no network, no Firebase.
+// All amounts are integer paise (1 rupee = 100 paise) so shares always add up exactly.
+
+export const CATEGORIES = ['rent', 'water', 'electricity', 'act'];
+export const DEFAULTS = { rentPaise: 700000, waterPaise: 30000, electricityRatePaise: 800, actQuarterPaise: 247446, actCycleMonths: 3 };
+
+// Rupees (number or string such as "2,474.46") -> integer paise, or NaN when invalid.
+export function toPaise(value) {
+  if (value === null || value === undefined) return NaN;
+  const s = String(value).replace(/[,\s₹]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  const [r, p = ''] = s.split('.');
+  return Number(r) * 100 + Number((p + '00').slice(0, 2));
+}
+
+// Integer paise -> "₹1,234.50".
+export function fmt(paise) {
+  const n = Number(paise) || 0;
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(Math.round(n));
+  const rupees = Math.floor(abs / 100);
+  const p = String(abs % 100).padStart(2, '0');
+  return sign + '₹' + rupees.toLocaleString('en-IN') + '.' + p;
+}
+
+// Split totalPaise among memberIds in proportion to weights (default 1 each) using the
+// largest-remainder method: floor each share, then hand the leftover paise out one at a time
+// to the biggest fractional remainders (ties broken by id order). Sum always equals total.
+export function splitPaise(totalPaise, memberIds, weights = {}) {
+  const ids = [...new Set(memberIds)].sort();
+  const out = {};
+  if (!ids.length) return out;
+  const total = Math.max(0, Math.round(totalPaise));
+  const w = ids.map(id => (Number.isInteger(weights[id]) && weights[id] > 0 ? weights[id] : 1));
+  const sumW = w.reduce((a, b) => a + b, 0);
+  const parts = ids.map((id, i) => {
+    const num = total * w[i];
+    return { id, base: Math.floor(num / sumW), rem: num % sumW };
+  });
+  let leftover = total - parts.reduce((a, p) => a + p.base, 0);
+  [...parts].sort((a, b) => b.rem - a.rem || (a.id < b.id ? -1 : 1)).forEach(p => {
+    if (leftover > 0) { p.base += 1; leftover -= 1; }
+  });
+  parts.forEach(p => { out[p.id] = p.base; });
+  return out;
+}
+
+// Electricity: units used x rate (paise per unit). Readings may be decimals.
+export function electricityTotalPaise(prevReading, currReading, ratePaise) {
+  if (prevReading === '' || currReading === '' || prevReading === null || currReading === null) return NaN;
+  const prev = Number(prevReading), curr = Number(currReading);
+  if (!Number.isFinite(prev) || !Number.isFinite(curr) || prev < 0 || curr < prev) return NaN;
+  return Math.round((curr - prev) * ratePaise);
+}
+
+// ACT Fibre is billed per quarter; one month's share of it.
+export function actMonthlyPaise(quarterPaise, cycleMonths = 3) {
+  return Math.round(quarterPaise / cycleMonths);
+}
+
+// The amount a bill document contributes this month (the amount that is split between roommates).
+export function billAmountPaise(category, data) {
+  if (!data) return 0;
+  if (category === 'act') return actMonthlyPaise(data.quarterPaise || 0, data.cycleMonths || 3);
+  return Number(data.totalPaise) || 0;
+}
+
+// Per-member paid / share / balance for a list of items. Each item is
+// { amountPaise, paidBy, participants, weights? } and is split on its own.
+// balance = paid - share: positive means the household owes this member.
+export function ledger(items) {
+  const res = {};
+  const row = id => (res[id] = res[id] || { paid: 0, share: 0, balance: 0 });
+  items.forEach(it => {
+    if (!it || !(it.amountPaise > 0) || !it.participants || !it.participants.length) return;
+    row(it.paidBy).paid += it.amountPaise;
+    const shares = splitPaise(it.amountPaise, it.participants, it.weights || {});
+    Object.keys(shares).forEach(id => { row(id).share += shares[id]; });
+  });
+  Object.values(res).forEach(r => { r.balance = r.paid - r.share; });
+  return res;
+}
+
+// Add ledgers together (for the combined position). Food and bills are still computed separately first.
+export function mergeLedgers(...ledgers) {
+  const res = {};
+  ledgers.forEach(l => Object.keys(l).forEach(id => {
+    const r = (res[id] = res[id] || { paid: 0, share: 0, balance: 0 });
+    r.paid += l[id].paid; r.share += l[id].share; r.balance += l[id].balance;
+  }));
+  return res;
+}
+
+// Greedy settle-up: debtors pay creditors until all balances are zero. Deterministic.
+export function suggestSettlements(ledgerMap) {
+  const cred = [], debt = [];
+  Object.keys(ledgerMap).sort().forEach(id => {
+    const b = ledgerMap[id].balance;
+    if (b > 0) cred.push({ id, amt: b }); else if (b < 0) debt.push({ id, amt: -b });
+  });
+  cred.sort((a, b) => b.amt - a.amt || (a.id < b.id ? -1 : 1));
+  debt.sort((a, b) => b.amt - a.amt || (a.id < b.id ? -1 : 1));
+  const out = [];
+  let i = 0, j = 0;
+  while (i < debt.length && j < cred.length) {
+    const pay = Math.min(debt[i].amt, cred[j].amt);
+    if (pay > 0) out.push({ from: debt[i].id, to: cred[j].id, amountPaise: pay });
+    debt[i].amt -= pay; cred[j].amt -= pay;
+    if (debt[i].amt === 0) i++;
+    if (cred[j].amt === 0) j++;
+  }
+  return out;
+}
+
+export function prevMonthKey(key) {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(y, m - 2, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
