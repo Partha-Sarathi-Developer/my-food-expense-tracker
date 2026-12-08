@@ -12,7 +12,23 @@
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08)}.label{color:var(--muted);font-size:13px;margin-bottom:7px}.value{font-size:25px;font-weight:750}.total{background:var(--primary);color:#fff;border-color:var(--primary)}.total .label{color:#d9f0e4}
 .tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
 .row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}
-.history-section{margin-top:24px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:20px}.history-section h3{margin:0 0 12px;font-size:16px}.history-list{display:flex;gap:10px;flex-wrap:wrap}.history-card{background:var(--bg);border:1px solid var(--border);padding:10px 14px;border-radius:10px;cursor:pointer;font-size:13px;transition:all .2s;display:flex;gap:8px;align-items:center}.history-card:hover{border-color:var(--primary)}.history-card.active{background:var(--primary);color:#fff;border-color:var(--primary)}.history-card.active .history-amount{color:#d9f0e4}.history-amount{font-weight:700;color:var(--primary)}
+/* Month History: tile grid matching the stat cards (same radius, border, shadow, green palette) */
+.history-section{margin-top:24px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
+.history-section h3{margin:0 0 14px;font-size:18px;display:flex;align-items:center;gap:8px}
+.history-section h3 small{font-size:12px;font-weight:600;color:var(--muted)}
+.history-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.history-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:14px 16px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s;display:flex;flex-direction:column;gap:2px;position:relative;box-shadow:0 4px 14px rgba(20,50,35,.05)}
+.history-card:hover{border-color:var(--primary);transform:translateY(-2px);box-shadow:0 10px 24px rgba(20,50,35,.12)}
+.history-card .h-month{font-weight:700;font-size:14px}
+.history-card .h-year{font-size:12px;color:var(--muted)}
+.history-amount{font-size:20px;font-weight:750;color:var(--primary);margin-top:8px}
+.history-card .h-meta{font-size:11px;color:var(--muted)}
+.history-card .h-chip{position:absolute;bottom:14px;right:14px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--primary);background:#e8f5ed;border:1px solid #c8ebda;border-radius:999px;padding:2px 8px}
+.history-card.empty{background:#fafcfb}.history-card.empty .history-amount{color:#a3ada7}
+.history-card.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.history-card.active .h-year,.history-card.active .h-meta{color:#d9f0e4}
+.history-card.active .history-amount{color:#fff}
+.history-card.active .h-chip{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35);color:#fff}
 .footer{margin-top:20px;text-align:center;color:var(--muted);font-size:12px}
 @media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1.2fr .7fr 1fr 1fr .65fr;padding:13px 12px}.row.header{font-size:10px}.food-toggle span{font-size:12px}}
 @media(max-width:500px){.app{padding:18px 10px 30px}.tracker{border-radius:14px}.tracker-head{padding:15px 12px}.row{grid-template-columns:1fr 62px 58px 58px 48px;gap:5px;padding:12px 8px}.row.header{font-size:9px}.date{font-size:11px}.day{font-size:13px}.food-toggle{justify-content:center}.food-toggle span{display:none}.food-toggle input{width:20px;height:20px}.amount{font-size:12px}.stats{gap:8px}.stat{padding:14px}.value{font-size:20px}}
@@ -28,6 +44,9 @@
   <button class="download-button" id="downloadExcel" type="button">Download Excel</button>
   <span class="status-badge" id="statusBadge">Saved automatically</span>
 </div>
+
+<!-- Shown when the selected month has no saved data but another month does -->
+<div id="fallbackNotice" class="status-badge" style="display:none;margin:0 0 12px;"></div>
 
 <section class="stats">
   <div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
@@ -60,21 +79,92 @@ const statusBadge = document.getElementById('statusBadge');
 const historyList = document.getElementById('historyList');
 const downloadExcel = document.getElementById('downloadExcel');
 
-let store = JSON.parse(localStorage.getItem(KEY) || '{}');
-
-// Generate months starting from Current Month moving forward (Ascending Order)
-const now = new Date();
-for(let i = 0; i < 12; i++){
-  let d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-  let val = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-  let o = document.createElement('option');
-  o.value = val;
-  o.textContent = d.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
-  monthSelect.appendChild(o);
+// Safe load: a missing/corrupt entry must never break the app or wipe saved data.
+let store = {};
+try {
+  let parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
+  if(parsed && typeof parsed === 'object' && !Array.isArray(parsed)) store = parsed;
+} catch(err) {
+  // Keep a copy of the unreadable raw value so the next save can't silently destroy it.
+  try { localStorage.setItem(KEY + '_corrupt_backup', localStorage.getItem(KEY)); } catch(e) {}
+  console.warn('Could not read saved data; starting with an empty view.', err);
 }
 
-// Set current month as default selection
-monthSelect.value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+// Recover records saved by older versions of the app (keys ..._v1, _v2, _v3).
+// Older versions stored a flat {"YYYY-MM-DD": {afternoon, evening}} map; this version
+// nests by month. Merge both shapes into `store` WITHOUT overwriting existing entries
+// and WITHOUT deleting the old keys, so no data can be lost. Runs once per page load.
+(function migrateLegacyData() {
+  let changed = false;
+  for(let i = 0; i < localStorage.length; i++) {
+    let k = localStorage.key(i);
+    if(!k || k === KEY || k.indexOf('weekday_food_expense_tracker') !== 0 || /corrupt_backup$/.test(k)) continue;
+    let legacy;
+    try { legacy = JSON.parse(localStorage.getItem(k)); } catch(e) { continue; }
+    if(!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) continue;
+    const addDay = (dateKey, rec) => {
+      if(!rec || typeof rec !== 'object' || !(rec.afternoon || rec.evening)) return;
+      let mKey = dateKey.slice(0, 7);
+      if(!store[mKey] || typeof store[mKey] !== 'object') store[mKey] = {};
+      if(!store[mKey][dateKey]) { store[mKey][dateKey] = { afternoon: !!rec.afternoon, evening: !!rec.evening }; changed = true; }
+    };
+    Object.keys(legacy).forEach(key => {
+      if(/^\d{4}-\d{2}-\d{2}$/.test(key)) addDay(key, legacy[key]);          // flat shape
+      else if(/^\d{4}-\d{2}$/.test(key) && legacy[key] && typeof legacy[key] === 'object')
+        Object.keys(legacy[key]).forEach(dk => addDay(dk, legacy[key][dk]));    // nested shape
+    });
+  }
+  if(changed) { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} }
+})();
+
+const now = new Date();
+const currentKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+
+// True if a month holds at least one ticked meal (null/missing-safe).
+function monthHasData(mKey) {
+  let md = store[mKey];
+  if(!md || typeof md !== 'object') return false;
+  return Object.values(md).some(day => day && (day.afternoon || day.evening));
+}
+
+// Valid saved month keys (YYYY-MM) that contain data, ascending.
+function savedMonthKeys() {
+  return Object.keys(store).filter(k => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && monthHasData(k)).sort();
+}
+
+// Newest saved month that actually has data (the "last saved month").
+function lastSavedMonth() {
+  let keys = savedMonthKeys();
+  return keys.length ? keys[keys.length - 1] : null;
+}
+
+// Build the month dropdown: every month from the earliest saved month (so old
+// records like Nov 2026 are never dropped) through 12 months after the current one.
+// Months are contiguous and ascending. Called on load and after each save.
+function buildMonthOptions() {
+  let selected = monthSelect.value || currentKey;
+  let saved = savedMonthKeys();
+  let first = new Date(now.getFullYear(), now.getMonth(), 1);
+  if(saved.length) {
+    let [sy, sm] = saved[0].split('-').map(Number);
+    let earliest = new Date(sy, sm - 1, 1);
+    if(earliest < first) first = earliest;
+  }
+  let last = new Date(now.getFullYear(), now.getMonth() + 11, 1);
+  monthSelect.innerHTML = '';
+  for(let d = new Date(first); d <= last; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    let o = document.createElement('option');
+    o.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    o.textContent = d.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+    monthSelect.appendChild(o);
+  }
+  monthSelect.value = selected;
+  if(monthSelect.value !== selected) monthSelect.value = currentKey;
+}
+
+// Default to the current month (unchanged behaviour).
+monthSelect.value = currentKey;
+buildMonthOptions();
 
 function getWeekdays(monthKey) {
   let [y, m] = monthKey.split('-').map(Number);
@@ -104,8 +194,15 @@ function renderHistory() {
     });
 
     let card = document.createElement('div');
-    card.className = 'history-card' + (mKey === monthSelect.value ? ' active' : '');
-    card.innerHTML = `<span>${opt.textContent}</span> <span class="history-amount">₹${monthTotal.toLocaleString('en-IN')}</span>`;
+    // Classes: active = selected, empty = no records, chip marks the current calendar month
+    card.className = 'history-card' + (mKey === monthSelect.value ? ' active' : '') + (monthTotal === 0 ? ' empty' : '');
+    let [hy, hm] = mKey.split('-').map(Number);
+    let hMonth = new Date(hy, hm - 1, 1).toLocaleString('en-IN', { month: 'long' });
+    let meals = Object.values(mData).reduce((n, day) => n + (day && day.afternoon ? 1 : 0) + (day && day.evening ? 1 : 0), 0);
+    card.innerHTML = (mKey === currentKey ? '<span class="h-chip">Current</span>' : '') +
+      `<span class="h-month">${hMonth}</span><span class="h-year">${hy}</span>` +
+      `<span class="history-amount">₹${monthTotal.toLocaleString('en-IN')}</span>` +
+      `<span class="h-meta">${meals ? meals + (meals === 1 ? ' meal' : ' meals') : 'No records'}</span>`;
     card.onclick = () => {
       monthSelect.value = mKey;
       render();
@@ -119,10 +216,8 @@ function render() {
   let [y, m] = currentMonthKey.split('-').map(Number);
   let weekdays = getWeekdays(currentMonthKey);
   
-  if(!store[currentMonthKey]) {
-    store[currentMonthKey] = {};
-  }
-  let monthData = store[currentMonthKey];
+  // Read-only view of the month; the store entry is only created when the user saves.
+  let monthData = store[currentMonthKey] || {};
 
   document.getElementById('monthTitle').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) + ' Food Tracker';
   rows.innerHTML = '';
@@ -168,7 +263,7 @@ function render() {
   document.getElementById('grandTotal').textContent = '₹' + grandTotal.toLocaleString('en-IN');
 
   if(grandTotal === 0) {
-    statusBadge.textContent = 'New month — No expenses recorded yet';
+    statusBadge.textContent = 'No expenses recorded for this month';
     statusBadge.style.background = '#f2f4f6';
     statusBadge.style.color = '#5c6873';
     statusBadge.style.borderColor = '#d1d8dd';
@@ -179,11 +274,29 @@ function render() {
     statusBadge.style.borderColor = '#c8ebda';
   }
 
+  // Fallback: this month is empty but older/other months have records -> offer a jump.
+  let notice = document.getElementById('fallbackNotice');
+  let fallback = lastSavedMonth();
+  if(grandTotal === 0 && fallback && fallback !== currentMonthKey) {
+    let [fy, fm] = fallback.split('-').map(Number);
+    let label = new Date(fy, fm - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+    notice.innerHTML = 'No records for this month. Last saved month: <strong>' + label + '</strong> · <a href="#" id="goLast">View it</a>';
+    notice.style.display = '';
+    document.getElementById('goLast').onclick = (ev) => {
+      ev.preventDefault();
+      monthSelect.value = fallback;
+      render();
+    };
+  } else {
+    notice.style.display = 'none';
+  }
+
   rows.querySelectorAll('input').forEach(chk => {
     chk.onchange = (e) => {
       let dKey = e.target.dataset.date;
       let meal = e.target.dataset.meal;
 
+      if(!store[currentMonthKey]) store[currentMonthKey] = {};
       if(!store[currentMonthKey][dKey]) {
         store[currentMonthKey][dKey] = { afternoon: false, evening: false };
       }
@@ -191,6 +304,7 @@ function render() {
       store[currentMonthKey][dKey][meal] = e.target.checked;
 
       localStorage.setItem(KEY, JSON.stringify(store));
+      buildMonthOptions(); // keep dropdown/history in sync with saved months
       render();
     };
   });
