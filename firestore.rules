@@ -1,0 +1,148 @@
+rules_version = '2';
+
+// Security rules for the household expense feature.
+// Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
+// people. Money values must be whole paise. Updates must bump a version number by exactly one, which is what makes
+// concurrent edits safe. Nothing is ever hard-deleted (food entries are soft-deleted; the audit log is append-only).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function hhPath(hid) { return /databases/$(database)/documents/households/$(hid); }
+    function memberPath(hid, uid) { return /databases/$(database)/documents/households/$(hid)/members/$(uid); }
+    function isMember(hid) {
+      return signedIn()
+        && exists(memberPath(hid, request.auth.uid))
+        && get(memberPath(hid, request.auth.uid)).data.status == 'active';
+    }
+    function isOwner(hid) { return isMember(hid) && get(hhPath(hid)).data.ownerUid == request.auth.uid; }
+
+    function isPaise(v) { return v is int && v >= 0 && v <= 1000000000; }
+    function okText(v, max) { return v is string && v.size() >= 1 && v.size() <= max; }
+    function okPeople(d) {
+      return okText(d.paidBy, 128)
+        && d.participants is list && d.participants.size() >= 1 && d.participants.size() <= 20;
+    }
+
+    // An unused, unexpired invite that is consumed in the same batch by this user.
+    function validInvite(hid, code, uid) {
+      let inv = /databases/$(database)/documents/households/$(hid)/invites/$(code);
+      return code is string
+        && exists(inv)
+        && get(inv).data.used == false
+        && get(inv).data.expiresAt > request.time
+        && getAfter(inv).data.used == true
+        && getAfter(inv).data.usedBy == uid;
+    }
+
+    // A user's pointer to their household (so a new device can find it after sign-in).
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['householdId'])
+        && okText(request.resource.data.householdId, 64);
+      allow delete: if false;
+    }
+
+    match /households/{hid} {
+      allow read: if isMember(hid);
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && okText(request.resource.data.name, 60);
+      allow update: if isOwner(hid) && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if isMember(hid);
+
+        // First member (the owner) is created in the same batch as the household; others join with an invite.
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.status == 'active'
+          && okText(request.resource.data.displayName, 60)
+          && ((request.resource.data.role == 'owner' && getAfter(hhPath(hid)).data.ownerUid == uid)
+              || (request.resource.data.role == 'member' && validInvite(hid, request.resource.data.inviteCode, uid)));
+
+        // The owner can remove other people. A removed person can come back only with a fresh invite.
+        allow update: if (isOwner(hid) && uid != request.auth.uid
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
+          || (signedIn() && request.auth.uid == uid
+              && resource.data.status == 'removed'
+              && request.resource.data.status == 'active'
+              && request.resource.data.role == 'member'
+              && validInvite(hid, request.resource.data.inviteCode, uid));
+        allow delete: if false;
+      }
+
+      match /invites/{code} {
+        allow get: if signedIn();
+        allow list: if isOwner(hid);
+        allow create: if isOwner(hid)
+          && request.resource.data.keys().hasOnly(['createdBy', 'createdAt', 'expiresAt', 'used'])
+          && request.resource.data.used == false
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt < request.time + duration.value(7, 'd');
+        // Consume once: only used and usedBy may change, only false -> true, only by the person joining.
+        allow update: if signedIn()
+          && resource.data.used == false
+          && resource.data.expiresAt > request.time
+          && request.resource.data.used == true
+          && request.resource.data.usedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy']);
+        allow delete: if isOwner(hid);
+      }
+
+      match /foodEntries/{id} {
+        function validFood(d) {
+          return d.keys().hasOnly(['date', 'month', 'amountPaise', 'paidBy', 'participants', 'note', 'version', 'deleted', 'createdBy', 'createdAt', 'updatedAt'])
+            && d.date is string && d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            && d.month is string && d.month == d.date[0:7]
+            && isPaise(d.amountPaise) && d.amountPaise > 0
+            && okPeople(d)
+            && d.note is string && d.note.size() <= 120
+            && d.deleted is bool;
+        }
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validFood(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.version == 1
+          && request.resource.data.deleted == false;
+        allow update: if isMember(hid) && validFood(request.resource.data)
+          && request.resource.data.version == resource.data.version + 1
+          && request.resource.data.createdBy == resource.data.createdBy
+          && (resource.data.createdBy == request.auth.uid || isOwner(hid));
+        allow delete: if false;
+      }
+
+      match /months/{month}/bills/{category} {
+        function validBill(d) {
+          return d.keys().hasOnly(['category', 'month', 'totalPaise', 'quarterPaise', 'cycleMonths', 'prevReading', 'currReading', 'ratePaise', 'paidBy', 'participants', 'version', 'updatedBy', 'updatedAt'])
+            && d.category == category && d.month == month
+            && category in ['rent', 'water', 'electricity', 'act']
+            && month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+            && okPeople(d)
+            && d.updatedBy == request.auth.uid
+            && (category == 'act'
+                  ? (isPaise(d.quarterPaise) && d.quarterPaise > 0 && d.cycleMonths is int && d.cycleMonths >= 1 && d.cycleMonths <= 12)
+                  : isPaise(d.totalPaise))
+            && (category != 'electricity'
+                  || (d.prevReading is number && d.currReading is number && d.prevReading >= 0 && d.currReading >= d.prevReading
+                      && isPaise(d.ratePaise) && d.ratePaise > 0));
+        }
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validBill(request.resource.data) && request.resource.data.version == 1;
+        allow update: if isMember(hid) && validBill(request.resource.data)
+          && request.resource.data.version == resource.data.version + 1;
+        allow delete: if false;
+      }
+
+      // Append-only history of who changed what.
+      match /audit/{id} {
+        allow read: if isOwner(hid);
+        allow create: if isMember(hid) && request.resource.data.actor == request.auth.uid
+          && request.resource.data.keys().hasOnly(['actor', 'action', 'detail', 'at']);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

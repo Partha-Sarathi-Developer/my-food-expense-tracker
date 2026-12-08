@@ -68,6 +68,7 @@
 .comb-bar{display:block;height:6px;border-radius:999px;background:#e8f5ed;margin-top:8px;overflow:hidden}.comb-bar>span{display:block;height:100%;background:var(--primary);border-radius:999px}
 .comb-note{font-size:12px;color:var(--muted);margin-top:10px}
 </style>
+<link rel="stylesheet" href="household/household.css">
 </head>
 <body>
 <div class="app">
@@ -157,7 +158,10 @@
   </div>
 </section>
 
-<div class="footer">Data is saved automatically in this browser using LocalStorage.</div>
+<!-- Shared household: roommates, shared food, rent/water/electricity/ACT split, live sync (see household/) -->
+<section class="hh" id="household" aria-labelledby="hhHeading"><div class="hh-top"><h3 id="hhHeading">Household &middot; Roommates</h3></div><p class="hh-sub">Loading household sharing...</p></section>
+
+<div class="footer">Your personal meal ticks above are saved in this browser using LocalStorage. Shared household data is stored centrally and syncs live when you are signed in.</div>
 </div>
 
 <script>
@@ -694,5 +698,10 @@ render();
   refresh();
 })();
 </script>
+<script>
+// ES modules do not load from file:// URLs, so explain instead of leaving the section stuck on "Loading".
+if (location.protocol === "file:") { var hhEl = document.getElementById("household"); if (hhEl) hhEl.innerHTML = "<h3>Household \u00b7 Roommates</h3><p class=\"hh-sub\">Household sharing needs the page to be served over http(s), for example GitHub Pages or a local web server. Your personal tracker above still works.</p>"; }
+</script>
+<script type="module" src="household/app.js"></script>
 </body>
 </html>

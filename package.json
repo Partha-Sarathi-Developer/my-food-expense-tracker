@@ -1,0 +1,8 @@
+{
+  "name": "my-food-expense-tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/split.test.js"
+  }
+}
