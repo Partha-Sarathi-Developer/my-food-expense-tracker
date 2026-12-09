@@ -2,4 +2,4 @@
 // "Rules version" line at the top of firestore.rules, and add a row to the changelog in OPERATIONS.md.
 // tests/ops-config.test.js fails if these drift apart.
 export const SCHEMA_VERSION = 2;   // households/{id}.schemaVersion written on creation and by the owner's backfill
-export const RULES_VERSION = 4;    // firestore.rules revision that understands that schema
+export const RULES_VERSION = 5;    // firestore.rules revision that understands that schema

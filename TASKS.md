@@ -50,6 +50,6 @@ A tenant is a household. Tasks are grouped by phase and ordered so each phase ca
 - [x] Version the rules and data schema together. (household/version.js, rules header and OPERATIONS.md changelog, checked by a test)
 
 ## Phase 7: Rollout
-- [ ] Run a pilot with two or three households.
-- [ ] Collect feedback on roles and splits.
-- [ ] Widen access.
+- [~] Run a pilot with two or three households. (plan, pilot gate in the rules and go/no-go targets in ROLLOUT.md; the pilot itself needs real households and has not started)
+- [~] Collect feedback on roles and splits. (in-app role explanation and feedback form, per-person export and delete, organiser summary tool; no feedback collected yet)
+- [~] Widen access. (staged plan and the open/closed switch are ready; the decision depends on pilot results, so nothing is widened)

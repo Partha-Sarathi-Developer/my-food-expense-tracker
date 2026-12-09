@@ -85,6 +85,7 @@ Each member can also download their own data (Household > Download my data). Tha
 | 2 | 2 | Tenant isolation: `householdId` on every document, owner backfill of old data, `users/{uid}` index |
 | 3 | 2 | Accounts and interface: ownership transfer, leave, delete account, month lock, share weights, owner settings |
 | 4 | 2 | Settings validated: currency, number format and default split rule limited to the supported lists |
+| 5 | 2 | Rollout: optional pilot gate on creating households (config/rollout, pilotEmails), pilot feedback notes |
 
 ## 8. If something goes wrong
 

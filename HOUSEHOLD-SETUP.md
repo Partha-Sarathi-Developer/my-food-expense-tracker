@@ -98,6 +98,7 @@ Changing the currency does not convert existing amounts. It relabels them.
 
 - `npm test` runs the unit tests: split maths, the Demo store, weights, month lock, settings, environments, edit conflicts and privacy checks.
 - `npm run test:e2e` starts its own static server and runs the Playwright browser tests in Demo mode (run `npx playwright install chromium` once): two households side by side, an edit conflict between two members, currency settings, and a check that no names, notes or amounts appear in addresses, requests or the console.
+- Rolling out to real households (pilot gate, feedback, go/no-go): see ROLLOUT.md. Deploying and operating it: see OPERATIONS.md.
 - `npm run test:all` runs unit, rules and browser tests. GitHub Actions runs the same three on every push and pull request (`.github/workflows/ci.yml`).
 - `node tests/e2e-household.cjs` runs the three-person Demo-mode flow in a browser (see the file header).
 - `npm install` then `npm run test:rules` runs the tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, that the documents the app writes are accepted, and that personal meal ticks are private and well-formed. The emulator needs no Firebase account or project.

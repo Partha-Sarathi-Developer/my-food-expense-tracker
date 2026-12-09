@@ -33,6 +33,18 @@ export function cleanChoices(p) {
   return out;
 }
 
+export const FEEDBACK_TOPICS = ['roles', 'splits', 'other'];
+// Pilot feedback: a topic, a 1 to 5 rating and a short optional comment (at most 500 characters).
+export function cleanFeedback(f) {
+  const x = f || {};
+  if (!FEEDBACK_TOPICS.includes(x.topic)) throw new ValidationError('Choose what your feedback is about.');
+  const rating = Number(x.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new ValidationError('Choose a rating from 1 to 5.');
+  const comment = String(x.comment === undefined || x.comment === null ? '' : x.comment).trim();
+  if (comment.length > 500) throw new ValidationError('Please keep your comment to 500 characters.');
+  return { topic: x.topic, rating, comment };
+}
+
 export const MAX_WEIGHT = 20;
 // Optional unequal split: whole-number weights 1..20 per participant. Returns undefined when everyone counts equally,
 // so a plain equal split never stores a weights field.

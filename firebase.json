@@ -27,7 +27,8 @@
       "package.json",
       "package-lock.json",
       "firestore.rules",
-      "firestore-debug.log"
+      "firestore-debug.log",
+      "tools/**"
     ],
     "cleanUrls": true,
     "headers": [

@@ -1,7 +1,7 @@
 // Firebase store: central storage in Firestore with push updates through live listeners.
 // Same interface as store-demo.js. The Firebase SDK is loaded from Google's CDN only when a config is present.
 import { SCHEMA_VERSION } from './version.js';
-import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
+import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const monthNow = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -126,7 +126,10 @@ export async function createFirebaseStore(config) {
       batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'owner', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp() });
       batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       batch.set(auditRef(hid), auditData('household.create', hname));
-      try { await batch.commit(); } catch (e) { throw mapError(e); }
+      try { await batch.commit(); } catch (e) {
+        if (e && e.code === 'permission-denied') throw new PermissionError('New households are limited to the pilot for now. Ask the organiser to add your email, or join a household with an invite link.');
+        throw mapError(e);
+      }
       return hid;
     },
 
@@ -173,8 +176,14 @@ export async function createFirebaseStore(config) {
     },
 
     // Everything the app holds about the signed-in person, as plain JSON (to download).
+    // Pilot feedback: one note per person, topic and month. Sending again in the same month replaces the earlier note.
+    async sendFeedback(hid, f) {
+      need(); const c = cleanFeedback(f); const month = monthNow();
+      try { await setDoc(doc(db, 'feedback', user.uid + '_' + c.topic + '_' + month), { householdId: hid, ...c, month, createdBy: user.uid, createdAt: serverTimestamp() }); }
+      catch (e) { throw mapError(e); }
+    },
     async exportMyData() {
-      need(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [] };
+      need(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [], feedback: [] };
       try {
         const ids = await this.getMyHouseholds();
         for (const hid of ids) {
@@ -186,6 +195,7 @@ export async function createFirebaseStore(config) {
           out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem.data(), foodEntriesYouAdded: mine });
         }
         (await getDocs(collection(db, 'users', user.uid, 'meals'))).forEach(d => out.meals.push({ date: d.id, ...d.data() }));
+        (await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)))).forEach(d => out.feedback.push({ id: d.id, ...d.data() }));
       } catch (e) { throw mapError(e); }
       return JSON.parse(JSON.stringify(out, (k, v) => (v && typeof v.toMillis === 'function' ? new Date(v.toMillis()).toISOString() : v)));
     },
@@ -208,6 +218,8 @@ export async function createFirebaseStore(config) {
         }
         const meals = await getDocs(collection(db, 'users', user.uid, 'meals'));
         for (let i = 0; i < meals.docs.length; i += 400) { const b = writeBatch(db); meals.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+        const notes = await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)));
+        for (const d of notes.docs) await fs.deleteDoc(d.ref);
         await fs.deleteDoc(doc(db, 'users', user.uid));
         await authMod.deleteUser(auth.currentUser);
       } catch (e) {

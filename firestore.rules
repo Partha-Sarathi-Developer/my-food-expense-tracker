@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Rules version: 4 (data schema 2). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+// Rules version: 5 (data schema 2). Keep in step with household/version.js and the changelog in OPERATIONS.md.
 
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
@@ -31,6 +31,32 @@ service cloud.firestore {
       return isOwner(hid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['householdId'])
         && request.resource.data.householdId == hid;
+    }
+
+    // Rollout gate. With no config/rollout document, anyone signed in may create a household (the default).
+    // During a pilot an admin (Firebase console only; clients can never write these) creates config/rollout {open: false}
+    // and adds each pilot participant's verified Google email, lower case, as pilotEmails/{email}. Setting open: true widens access.
+    // Joining an existing household with an invite is never affected.
+    function rolloutOpen() {
+      return !exists(/databases/$(database)/documents/config/rollout)
+        || get(/databases/$(database)/documents/config/rollout).data.get('open', false) == true;
+    }
+    function onPilotList() {
+      return request.auth.token.get('email_verified', false) == true
+        && exists(/databases/$(database)/documents/pilotEmails/$(request.auth.token.get('email', '').lower()));
+    }
+
+    // Pilot feedback: one note per person, topic and month (editable), written only by an active member of the household it names.
+    function validFeedback(d, fid) {
+      return d.keys().hasOnly(['householdId', 'topic', 'rating', 'comment', 'month', 'createdBy', 'createdAt'])
+        && d.createdBy == request.auth.uid
+        && isMember(d.householdId)
+        && d.topic in ['roles', 'splits', 'other']
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.comment is string && d.comment.size() <= 500
+        && d.month is string && d.month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && d.createdAt == request.time
+        && fid == request.auth.uid + '_' + d.topic + '_' + d.month;
     }
 
     // Household display settings: only known currencies, number formats and split rules.
@@ -98,9 +124,22 @@ service cloud.firestore {
       }
     }
 
+    // Admin-only: nothing here is readable or writable from the app.
+    match /config/{doc} { allow read, write: if false; }
+    match /pilotEmails/{email} { allow read, write: if false; }
+
+    // People can read and delete their own notes (export and "delete my account"); only the pilot organiser reads them all, in the console.
+    match /feedback/{fid} {
+      allow get, list: if signedIn() && resource.data.createdBy == request.auth.uid;
+      allow create: if signedIn() && validFeedback(request.resource.data, fid);
+      allow update: if signedIn() && resource.data.createdBy == request.auth.uid && validFeedback(request.resource.data, fid);
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+    }
+
     match /households/{hid} {
       allow read: if isMember(hid);
       allow create: if signedIn()
+        && (rolloutOpen() || onPilotList())
         && request.resource.data.ownerUid == request.auth.uid
         && okText(request.resource.data.name, 60)
         && (!('settings' in request.resource.data) || okSettings(request.resource.data.settings));

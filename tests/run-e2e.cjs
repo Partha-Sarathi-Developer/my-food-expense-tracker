@@ -3,7 +3,7 @@
 const { start } = require('./serve.cjs');
 const { spawn } = require('child_process');
 const path = require('path');
-const DEFAULT = ['e2e-phase3.cjs', 'e2e-phase5.cjs'];
+const DEFAULT = ['e2e-phase3.cjs', 'e2e-phase5.cjs', 'e2e-phase7.cjs'];
 (async () => {
   const server = await start(0);
   const base = 'http://127.0.0.1:' + server.address().port + '/';
