@@ -3,6 +3,7 @@
 // Multi-roommate test of the household feature in Demo mode: each page is a separate person.
 const { chromium } = require('playwright-core');
 const URL = 'http://localhost:8765/';
+require('fs').mkdirSync('screenshots', { recursive: true });
 let pass = 0, fail = 0;
 const ck = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); ok ? pass++ : fail++; };
 const text = (p, sel) => p.locator(sel).first().innerText();
@@ -140,8 +141,8 @@ async function newPerson(ctx, name, link) {
 
   console.log('== health');
   for (const [n, p] of [['Asha', A], ['Ravi', B], ['Third', C]]) ck('no JS errors (' + n + ')', p.errs.length === 0, p.errs.join('|'));
-  await A.click('#tab-food'); await A.screenshot({ path: 'hh-food.png', fullPage: false });
-  await A.click('#tab-bills'); await A.locator('#household').screenshot({ path: 'hh-bills.png' });
+  await A.click('#tab-food'); await A.screenshot({ path: 'screenshots/hh-food.png', fullPage: false });
+  await A.click('#tab-bills'); await A.locator('#household').screenshot({ path: 'screenshots/hh-bills.png' });
   await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

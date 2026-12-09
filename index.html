@@ -8,7 +8,8 @@
 :root{--bg:#f4f7f5;--card:#fff;--text:#17231d;--muted:#6b756f;--primary:#19734a;--border:#dfe7e2;--danger:#c94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .app{max-width:980px;margin:auto;padding:24px 16px 40px}h1{margin:0 0 6px;font-size:clamp(25px,5vw,36px)}.subtitle{margin:0;color:var(--muted)}
-.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select,.download-button{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.download-button{color:#fff;background:var(--primary);border-color:var(--primary)}.download-button:hover{background:#145c3b}.status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select,.download-button{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.download-button{color:#fff;background:var(--primary);border-color:var(--primary)}.download-button:hover{background:#145c3b}.dl-pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:linear-gradient(135deg,#19734a,#22a066);color:#fff;font:inherit;font-weight:650;box-shadow:0 6px 16px rgba(25,115,74,.3);cursor:pointer;transition:transform .15s,box-shadow .15s}.dl-pill:hover{box-shadow:0 10px 22px rgba(25,115,74,.4);transform:translateY(-1px)}.dl-pill:active{transform:translateY(1px)}.dl-pill:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}.hist-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.hist-head h3{margin:0!important}
+.status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08)}.label{color:var(--muted);font-size:13px;margin-bottom:7px}.value{font-size:25px;font-weight:750}.total{background:var(--primary);color:#fff;border-color:var(--primary)}.total .label{color:#d9f0e4}
 .tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
 .row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}
@@ -78,7 +79,6 @@
 
 <div class="controls" data-screen="home food rent electricity act other history household">
   <select id="month"></select>
-  <button class="download-button" id="downloadExcel" type="button">Download Excel</button>
   <span class="status-badge" id="statusBadge">Saved automatically</span>
 </div>
 
@@ -101,7 +101,13 @@
 </section>
 
 <section class="history-section" data-screen="history">
-  <h3>Month History</h3>
+  <div class="hist-head">
+    <h3>Month History</h3>
+    <button class="dl-pill" id="downloadExcel" type="button" aria-label="Download selected month as Excel">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v11m0 0l-4-4m4 4l4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Download <strong id="dlMonth"></strong></span>
+    </button>
+  </div>
   <div class="history-list" id="historyList"></div>
 </section>
 
@@ -319,6 +325,7 @@ function render() {
 
   document.getElementById('monthTitle').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) + ' Food Tracker';
   rows.innerHTML = '';
+  document.getElementById('dlMonth').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 
   let totalA = 0, totalE = 0, grandTotal = 0;
 

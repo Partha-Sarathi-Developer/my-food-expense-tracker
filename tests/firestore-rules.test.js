@@ -1,6 +1,7 @@
 // Tests ../firestore.rules against the Firestore emulator. Run with: npm run test:rules (needs Java 17+).
 import test, { before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 
@@ -263,4 +264,23 @@ test('documents built by the app code are accepted by the rules', async () => {
   b.set(doc(odb, 'users', 'newowner'), { householdId: 'hn' });
   b.set(doc(collection(odb, 'households', 'hn', 'audit')), { actor: 'newowner', action: 'household.create', detail: 'Mine', at: serverTimestamp() });
   await assertSucceeds(b.commit());
+});
+
+test('food entries: what one member writes is stored exactly and read back by others, not by outsiders', async () => {
+  const path = ['households', H, 'foodEntries', 'persist1'];
+  await assertSucceeds(setDoc(doc(as('alice'), ...path), food({ amountPaise: 8000, note: 'Dinner' })));
+  const seen = await assertSucceeds(getDoc(doc(as('owner'), ...path)));            // another active member sees it
+  assert.equal(seen.exists(), true);
+  const d = seen.data();
+  assert.equal(d.amountPaise, 8000);
+  assert.equal(d.note, 'Dinner');
+  assert.equal(d.createdBy, 'alice');
+  assert.equal(d.version, 1);
+  assert.equal(d.deleted, false);
+  assert.ok(d.createdAt && d.updatedAt, 'server timestamps were stored');
+  await assertFails(getDoc(doc(as('carol'), ...path)));                             // outsider
+  await assertFails(getDoc(doc(as('bob'), ...path)));                               // removed member
+  await assertFails(getDoc(doc(as(null), ...path)));                                // signed out
+  const list = await assertSucceeds(getDocs(collection(as('alice'), 'households', H, 'foodEntries')));
+  assert.equal(list.docs.some(x => x.id === 'persist1'), true);                    // appears in the live-listener query path
 });
