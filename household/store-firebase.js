@@ -46,7 +46,19 @@ export async function createFirebaseStore(config) {
     label: 'Live sync with Firebase.',
     getUser: () => user,
     onAuthChange(cb) { authListeners.add(cb); cb(user); return () => authListeners.delete(cb); },
-    async signIn() { await authMod.signInWithPopup(auth, new authMod.GoogleAuthProvider()); },
+    async signIn() {
+      const provider = new authMod.GoogleAuthProvider();
+      try { await authMod.signInWithPopup(auth, provider); }
+      catch (e) {
+        const code = e && e.code;
+        // Closed the window or clicked twice: not an error worth showing.
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+        // Popup blocked (common on phones and in-app browsers): use a full-page redirect instead.
+        if (code === 'auth/popup-blocked') { await authMod.signInWithRedirect(auth, provider); return; }
+        if (code === 'auth/unauthorized-domain') throw new Error('This website address is not allowed to sign in yet. Ask the owner to add it in Firebase Authentication > Settings > Authorized domains.');
+        throw e;
+      }
+    },
     async signOut() { await authMod.signOut(auth); },
 
     // Email-link sign-in for roommates without a Google account. Needs "Email link" switched on in Firebase Authentication.
