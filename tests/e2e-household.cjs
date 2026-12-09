@@ -14,7 +14,8 @@ async function newPerson(ctx, name, link) {
   const p = await ctx.newPage(); p.errs = [];
   p.on('pageerror', e => p.errs.push(e.message));
   p.on('dialog', d => d.accept());
-  await p.goto(link || URL);
+  await p.route('**/household/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const firebaseConfig = null;' }));
+  await p.goto(link || (URL + '#household'));
   await p.waitForSelector('#hhName');
   await p.fill('#hhName', name); await p.click('#hhSignIn');
   return p;
@@ -28,9 +29,11 @@ async function newPerson(ctx, name, link) {
   const A = await newPerson(ctx, 'Asha');
   ck('personal tracker rows render', (await A.locator('#rows .row').count()) > 15);
   const before = await text(A, '#grandTotal');
+  await A.click('a[href="#food"]');
   await A.locator('#rows input[type=checkbox]').first().check();
   ck('ticking a meal still updates the personal total', (await text(A, '#grandTotal')) !== before);
   ck('existing bills section still present', await A.locator('#rentAmount').count() === 1);
+  await A.click('a[href="#household"]');
 
   console.log('== create household and invite');
   await A.waitForSelector('#hhHName');
@@ -51,7 +54,7 @@ async function newPerson(ctx, name, link) {
   ck('REAL-TIME: Asha got a join notice', (await text(A, '#hhToast')).includes('Ravi joined'));
 
   console.log('== invite is single-use');
-  const C0 = await ctx.newPage(); C0.on('dialog', d => d.accept());
+  const C0 = await ctx.newPage(); C0.on('dialog', d => d.accept()); await C0.route('**/household/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const firebaseConfig = null;' }));
   await C0.goto(link); await C0.fill('#hhName', 'Mallory'); await C0.click('#hhSignIn');
   await C0.waitForSelector('#hhAcceptJoin'); await C0.click('#hhAcceptJoin');
   await C0.waitForSelector('#hhErr2');
