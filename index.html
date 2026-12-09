@@ -71,19 +71,25 @@
 </style>
 <link rel="stylesheet" href="household/household.css">
 <link rel="stylesheet" href="menu/menu.css">
+<link rel="stylesheet" href="menu/theme.css">
 </head>
 <body>
 <div class="app">
-<h1>🍱 Weekday Food Expense Tracker</h1>
-<p class="subtitle">Track your ₹70 afternoon and ₹80 evening outside-food expenses — weekdays only.</p>
+<h1 data-screen="home">🍱 Weekday Food Expense Tracker</h1>
+<p class="subtitle" data-screen="home">Track your ₹70 afternoon and ₹80 evening outside-food expenses — weekdays only.</p>
 
 <div class="controls" data-screen="home food rent electricity act other history household">
-  <select id="month"></select>
+  <strong class="screen-title" id="screenTitle" aria-live="polite"></strong>
+  <select id="month" aria-label="Month"></select>
   <span class="status-badge" id="statusBadge">Saved automatically</span>
 </div>
 
 <!-- Shown when the selected month has no saved data but another month does -->
-<div id="fallbackNotice" data-screen="home food" class="status-badge" style="display:none;margin:0 0 12px;"></div>
+<div id="fallbackNotice" data-screen="food" class="status-badge" style="display:none;margin:0 0 12px;"></div>
+
+<div id="mealSync" class="status-badge" data-screen="food" data-state="off" style="margin:0 0 12px">Saved on this device. Sign in on the Household screen to keep your ticks in your account.</div>
+
+<section class="wk" id="weekView" data-screen="food" aria-label="Food expenses by day of the week"></section>
 
 <section class="stats" data-screen="home food">
   <div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
@@ -91,10 +97,6 @@
   <div class="stat"><div class="label">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
   <div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
 </section>
-
-<div id="mealSync" class="status-badge" data-screen="food" data-state="off" style="margin:0 0 12px">Saved on this device. Sign in on the Household screen to keep your ticks in your account.</div>
-
-<section class="wk" id="weekView" data-screen="food" aria-label="Food expenses by day of the week"></section>
 
 <section class="tracker" data-screen="food">
   <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Afternoon = ₹70 · Evening = ₹80</div></div>
