@@ -39,14 +39,15 @@ Do not skip step 3. Without the rules your data is either closed to everyone (pr
 - Offline: food entries you add are queued and sent when you reconnect. Editing a saved bill needs a connection.
 - Removing a roommate cuts their access immediately; old expenses keep their name.
 
-## Not included yet
+## Your personal meal ticks (synced to your account),,- The personal tracker still saves on the device first and works with no sign-in.,- When you sign in with Google (Household screen), every tick is also stored in Firebase at `users/{your id}/meals/{YYYY-MM-DD}` (one small document per day: date, month, afternoon, evening, updatedAt). Ticks from your other devices arrive live. The Food screen shows the status: saved on this device, syncing, offline, or synced.,- First sign-in on a device keeps every tick from both sides (nothing is lost). Unticking stores false; days are never deleted.,- These documents are private to you: the rules allow only your own account to read or write them, and household members and the owner cannot see them.,- If a different account signs in on a browser that already synced another account, sync is paused for it so one person's ticks are never copied into another account.,- **After updating, publish the new `firestore.rules` again** (Firestore > Rules > paste the whole file > Publish). Without it the ticks stay on the device and the Food screen shows a sync error.,,## Not included yet
 
 - Custom (unequal) split percentages in the screen. The split logic and stored data already support weights.
 - Locking a finished month.
-- Moving your old single-browser data into a household (the personal tracker above keeps working as before).
+- Moving your old single-browser data into a household (personal ticks sync to your own account, not into the household).
 
 ## Tests
 
 - `npm test` runs the split-logic unit tests.
 - `node tests/e2e-household.cjs` runs the three-person Demo-mode flow in a browser (see the file header).
-- `npm install` then `npm run test:rules` runs 16 tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, and that the documents the app writes are accepted. The emulator needs no Firebase account or project.
+- `npm install` then `npm run test:rules` runs 20 tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, that the documents the app writes are accepted, and that personal meal ticks are private and well-formed. The emulator needs no Firebase account or project.
+- `node tests/e2e-meals-sync.cjs` (site on port 8765 and the Auth + Firestore emulators running; see the file header) checks in a real browser that ticks are stored in Firebase, sync live between two devices, queue offline, and never cross accounts.
