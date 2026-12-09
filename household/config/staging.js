@@ -5,6 +5,7 @@
 export const firebaseConfig = null;
 
 export const flags = {
+  errorReportUrl: null,      // https endpoint that receives scrubbed error reports (kind, code, file:line only); null = none sent
   liveSync: true,
   demoFallbackOnError: true,
   emailLink: true,

@@ -2,7 +2,8 @@
 // All money is integer paise; all splitting goes through split.js. Remote changes are pushed in by the store.
 import { createStore } from './store.js';
 import { startMealSync } from './meals-sync.js';
-import { flags } from './flags.js';
+import { flags, ENV } from './flags.js';
+import { installMonitor } from './monitor.js';
 import { CATEGORIES, DEFAULTS, CURRENCIES, LOCALES, setFormat, currencySymbol, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
 
 const root = document.getElementById('household');
@@ -603,6 +604,7 @@ async function afterAuth() {
 }
 
 (async function boot() {
+  installMonitor({ url: flags.errorReportUrl, env: ENV });
   root.innerHTML = '<div class="hh-top"><h3>Household &middot; Roommates</h3></div><p>Loading...</p>';
   store = await createStore();
   try { if (store.completeEmailLink && await store.completeEmailLink()) history.replaceState(null, '', location.pathname + location.hash); } catch (e) { console.warn(e); }

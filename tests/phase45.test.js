@@ -43,7 +43,7 @@ test('config: the production file holds the live project; development and stagin
   assert.ok(prod.firebaseConfig.projectId && prod.firebaseConfig.apiKey);
   assert.equal(dev.firebaseConfig, null);
   assert.equal(stg.firebaseConfig, null);
-  for (const c of [prod, dev, stg]) assert.deepEqual(Object.keys(c.flags).sort(), ['demoFallbackOnError', 'emailLink', 'liveSync']);
+  for (const c of [prod, dev, stg]) assert.deepEqual(Object.keys(c.flags).sort(), ['demoFallbackOnError', 'emailLink', 'errorReportUrl', 'liveSync']);
   assert.notEqual(stg.firebaseConfig && stg.firebaseConfig.projectId, prod.firebaseConfig.projectId);
 });
 

@@ -1,5 +1,7 @@
 rules_version = '2';
 
+// Rules version: 4 (data schema 2). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
 // people. Money values must be whole paise. Updates must bump a version number by exactly one, which is what makes

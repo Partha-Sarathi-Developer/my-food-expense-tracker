@@ -1,0 +1,73 @@
+name: Deploy
+
+# Publishes firestore.rules and the site to Firebase Hosting from the command line, so nothing is pasted by hand.
+# Run it from the Actions tab (Run workflow). Production deploys only run from main and wait for the approval you set
+# on the "production" environment (Settings > Environments > production > Required reviewers).
+#
+# One-time setup per environment (staging, production), see OPERATIONS.md:
+#   - Environment secret  FIREBASE_SERVICE_ACCOUNT : JSON key of a service account with "Firebase Rules Admin" and "Firebase Hosting Admin"
+#   - Environment variable FIREBASE_PROJECT_ID     : that environment's Firebase project id
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        required: true
+      what:
+        description: What to deploy
+        type: choice
+        options: [rules-and-hosting, rules, hosting]
+        default: rules-and-hosting
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Test before deploying
+    runs-on: ubuntu-latest
+    if: inputs.environment != 'production' || github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:rules
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Check this environment has its own Firebase config
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: node tests/check-env-config.cjs "${{ inputs.environment }}"
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Deploy
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          WHAT: ${{ inputs.what }}
+        run: |
+          case "$WHAT" in
+            rules) ONLY="firestore:rules" ;;
+            hosting) ONLY="hosting" ;;
+            *) ONLY="firestore:rules,hosting" ;;
+          esac
+          npx firebase-tools deploy --only "$ONLY" --project "$FIREBASE_PROJECT_ID" --non-interactive
