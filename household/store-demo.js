@@ -3,7 +3,7 @@
 // "storage" event pushes changes to the other tabs, so you can try the whole flow with no setup.
 // It enforces the same membership and version rules as firestore.rules. It is NOT shared between devices.
 import { SCHEMA_VERSION } from './version.js';
-import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
+import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const DB_KEY = 'household_demo_db_v1';
 const USER_KEY = 'household_demo_user_v1';
@@ -121,8 +121,14 @@ export function createDemoStore() {
       if (h.ownerUid === user.uid) throw new ValidationError('Hand the household to another member before you leave.');
       h.members[user.uid].status = 'removed'; audit(h, 'member.leave', user.uid); save(db); notify();
     },
+    async sendFeedback(hid, f) {
+      need(); const c = cleanFeedback(f); const db = load(); requireMember(db, hid);
+      const month = monthNow(); db.feedback = db.feedback || {};
+      db.feedback[user.uid + '_' + c.topic + '_' + month] = { householdId: hid, ...c, month, createdBy: user.uid, createdAt: Date.now() };
+      save(db);
+    },
     async exportMyData() {
-      need(); const db = load(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [] };
+      need(); const db = load(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [], feedback: Object.entries(db.feedback || {}).filter(([, x]) => x.createdBy === user.uid).map(([id, x]) => ({ id, ...x })) };
       Object.values(db.households).forEach(h => {
         const m = h.members[user.uid]; if (!m) return;
         out.households.push({ id: h.id, name: h.name, membership: m, foodEntriesYouAdded: Object.entries(h.food).filter(([, f]) => f.createdBy === user.uid).map(([id, f]) => ({ id, ...f })) });
@@ -139,6 +145,7 @@ export function createDemoStore() {
         }
         m.status = 'removed';
       }
+      Object.keys(db.feedback || {}).forEach(k => { if (db.feedback[k].createdBy === user.uid) delete db.feedback[k]; });
       delete db.users[user.uid]; save(db);
       const uid = user.uid; user = null; sessionStorage.removeItem(USER_KEY); authListeners.forEach(f => f(null)); notify(); return uid;
     },

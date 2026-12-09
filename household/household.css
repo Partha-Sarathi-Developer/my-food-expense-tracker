@@ -66,3 +66,8 @@
 .hh-onboard .hh-steps li { margin: 4px 0; }
 .hh-onboard .hh-steps li.done { color: #1f7a54; text-decoration: line-through; }
 #hhSettings summary { cursor: pointer; font-weight: 700; margin: 10px 0 6px; }
+
+.hh-roles { margin: 6px 0 10px; padding-left: 20px; }
+.hh-roles li { margin: 6px 0; }
+#hhRoles summary, #hhFeedback summary { cursor: pointer; font-weight: 700; margin: 10px 0 6px; }
+#hhfComment { width: 100%; box-sizing: border-box; font: inherit; }

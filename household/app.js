@@ -108,6 +108,18 @@ function householdHtml() {
         <div class="hh-field"><label for="hhsLocale">Number format</label><select id="hhsLocale">${opts(LOCALES)}</select></div>
         <div class="hh-field"><label for="hhsSplit">New entries are split between</label><select id="hhsSplit"><option value="everyone">Everyone</option><option value="payer">Only the payer (tick people yourself)</option></select></div>
         <div class="hh-err" id="hhsErr" role="alert"></div><button class="hh-btn small" id="hhsSave" type="button">Save settings</button></details>
+      <details id="hhRoles"><summary>What can each role do?</summary>
+        <ul class="hh-roles">
+          <li><strong>Owner</strong>: invites and removes roommates, hands the household to someone else, locks and unlocks months, changes household settings, and can edit or delete anyone's entries.</li>
+          <li><strong>Member</strong>: adds food and bills, edits or deletes their own food entries, sees everyone's shares and the settle-up, and can leave at any time.</li>
+          <li>Everyone in a household sees the same amounts. Nobody outside it sees anything.</li>
+        </ul></details>
+      <details id="hhFeedback"><summary>Send feedback</summary>
+        <p class="hh-note">Tell us how roles and splits work for your household. Please don't include names, amounts or contact details. One note per topic per month; sending again replaces it.</p>
+        <div class="hh-field"><label for="hhfTopic">About</label><select id="hhfTopic"><option value="roles">Roles (owner and member)</option><option value="splits">Splits and weights</option><option value="other">Something else</option></select></div>
+        <div class="hh-field"><label for="hhfRating">How clear and useful is it? (1 = confusing, 5 = clear)</label><select id="hhfRating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></div>
+        <div class="hh-field"><label for="hhfComment">Comment (optional, up to 500 characters)</label><textarea id="hhfComment" maxlength="500" rows="3"></textarea></div>
+        <div class="hh-err" id="hhfErr" role="alert"></div><button class="hh-btn small" id="hhfSend" type="button">Send feedback</button></details>
       <div class="hh-account"><button class="hh-btn ghost small" id="hhExport" type="button">Download my data</button>
         <button class="hh-btn ghost small" id="hhLeave" type="button">Leave household</button>
         <button class="hh-btn danger small" id="hhDeleteAcct" type="button">Delete my account</button>
@@ -243,6 +255,11 @@ function wireHousehold() {
       await store.updateSettings(hid, { name: $('#hhsName').value, internetProvider: $('#hhsProvider').value, electricityRatePaise: toPaise($('#hhsRate').value), actCycleMonths: Number($('#hhsCycle').value), currency: $('#hhsCurrency').value, locale: $('#hhsLocale').value, defaultSplit: $('#hhsSplit').value });
       toast('Settings saved');
     } catch (e) { err.textContent = errText(e); }
+  };
+  $('#hhfSend').onclick = async () => {
+    const err = $('#hhfErr'); err.textContent = '';
+    try { await store.sendFeedback(hid, { topic: $('#hhfTopic').value, rating: Number($('#hhfRating').value), comment: $('#hhfComment').value }); $('#hhfComment').value = ''; toast('Thanks, feedback sent'); }
+    catch (e) { err.textContent = errText(e); }
   };
   $('#hhExport').onclick = async () => {
     const err = $('#hhAcctErr'); err.textContent = '';

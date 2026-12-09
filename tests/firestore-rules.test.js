@@ -615,3 +615,88 @@ test('concurrency: of two edits made from the same version only the first is acc
   await assertFails(setDoc(fref('owner'), food({ version: 2, note: 'two', createdBy: 'alice' })));                  // same stale version
   await assertFails(setDoc(fref('owner'), food({ version: 2, deleted: true, createdBy: 'alice' })));                // stale delete
 });
+
+// ---- Phase 7: rollout gate and pilot feedback ----
+
+const asEmail = (uid, email, verified = true) => env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
+const newHh = owner => ({ name: 'New place', ownerUid: owner, schemaVersion: 2, settings: {} });
+const setRollout = open => env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'config', 'rollout'), { open }); });
+const addPilot = email => env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'pilotEmails', email), { note: 'pilot' }); });
+
+test('rollout: with no gate configured anyone signed in can create a household (the default)', async () => {
+  await assertSucceeds(setDoc(doc(as('carol'), 'households', 'c1'), newHh('carol')));
+});
+
+test('rollout: when the pilot gate is closed only listed, verified emails can create households', async () => {
+  await setRollout(false); await addPilot('pilot@example.com');
+  await assertFails(setDoc(doc(as('carol'), 'households', 'c1'), newHh('carol')));                                          // no email
+  await assertFails(setDoc(doc(asEmail('carol', 'carol@example.com'), 'households', 'c1'), newHh('carol')));                // not on the list
+  await assertFails(setDoc(doc(asEmail('pat', 'pilot@example.com', false), 'households', 'p1'), newHh('pat')));            // email not verified
+  await assertSucceeds(setDoc(doc(asEmail('pat', 'pilot@example.com'), 'households', 'p1'), newHh('pat')));
+  await assertSucceeds(setDoc(doc(asEmail('pat2', 'Pilot@Example.com'), 'households', 'p2'), newHh('pat2')));              // matching ignores case
+});
+
+test('rollout: opening the gate lets everyone create again', async () => {
+  await setRollout(false);
+  await assertFails(setDoc(doc(as('carol'), 'households', 'c1'), newHh('carol')));
+  await setRollout(true);
+  await assertSucceeds(setDoc(doc(as('carol'), 'households', 'c1'), newHh('carol')));
+});
+
+test('rollout: a closed gate does not stop an existing household or a valid invite', async () => {
+  await setRollout(false);
+  await assertSucceeds(updateDoc(doc(as('owner'), 'households', H), { name: 'Flat renamed' }));
+  await assertSucceeds(getDoc(doc(as('alice'), 'households', H)));
+  await assertSucceeds(joinBatch(as('dave'), 'dave', 'goodcode'));
+});
+
+test('rollout: the gate and the pilot list cannot be read or changed from the app', async () => {
+  await setRollout(false); await addPilot('pilot@example.com');
+  for (const who of [as('owner'), asEmail('pat', 'pilot@example.com'), as(null)]) {
+    await assertFails(getDoc(doc(who, 'config', 'rollout')));
+    await assertFails(setDoc(doc(who, 'config', 'rollout'), { open: true }));
+    await assertFails(getDoc(doc(who, 'pilotEmails', 'pilot@example.com')));
+    await assertFails(setDoc(doc(who, 'pilotEmails', 'me@example.com'), { note: 'let me in' }));
+  }
+});
+
+const fb = (o = {}) => ({ householdId: H, topic: 'roles', rating: 4, comment: 'Clear enough', month: '2026-12', createdBy: 'alice', createdAt: serverTimestamp(), ...o });
+
+test('feedback: an active member can send one note per topic and month, and edit it', async () => {
+  const a = as('alice');
+  await assertSucceeds(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb()));
+  await assertSucceeds(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ rating: 2, comment: 'Changed my mind' })));
+  await assertSucceeds(setDoc(doc(a, 'feedback', 'alice_splits_2026-12'), fb({ topic: 'splits' })));
+  await assertSucceeds(setDoc(doc(a, 'feedback', 'alice_other_2026-11'), fb({ topic: 'other', month: '2026-11', comment: '' })));
+});
+
+test('feedback: wrong person, household, shape, size or id is refused', async () => {
+  const a = as('alice');
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ createdBy: 'owner' })));                         // not you
+  await assertFails(setDoc(doc(as('owner'), 'feedback', 'alice_roles_2026-12'), fb({ createdBy: 'owner' })));               // id must start with your uid
+  await assertFails(setDoc(doc(as('bob'), 'feedback', 'bob_roles_2026-12'), fb({ createdBy: 'bob' })));                     // removed member
+  await assertFails(setDoc(doc(as('carol'), 'feedback', 'carol_roles_2026-12'), fb({ createdBy: 'carol' })));               // not in the household
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ householdId: 'h2' })));                          // a household she is not in
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ topic: 'salary' })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ rating: 6 })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ rating: 0 })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ rating: 3.5 })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ comment: 'x'.repeat(501) })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ extra: 'field' })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ month: '2026-13' })));
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-11'), fb()));                                                // id month does not match
+  await assertFails(setDoc(doc(a, 'feedback', 'alice_roles_2026-12'), fb({ createdAt: Timestamp.fromMillis(0) })));          // must be server time
+  await assertFails(setDoc(doc(as(null), 'feedback', 'x'), fb()));
+});
+
+test('feedback: people read and delete only their own notes; nobody reads anyone else\'s', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), 'feedback', 'alice_roles_2026-12'), fb()));
+  await assertSucceeds(setDoc(doc(as('owner'), 'feedback', 'owner_roles_2026-12'), fb({ createdBy: 'owner', comment: 'owner note' })));
+  await assertSucceeds(getDoc(doc(as('alice'), 'feedback', 'alice_roles_2026-12')));
+  await assertFails(getDoc(doc(as('owner'), 'feedback', 'alice_roles_2026-12')));                                            // even the household owner
+  await assertFails(getDocs(collection(as('alice'), 'feedback')));                                                           // no blanket listing
+  const mine = await assertSucceeds(getDocs(query(collection(as('alice'), 'feedback'), where('createdBy', '==', 'alice'))));
+  assert.equal(mine.size, 1);
+  await assertFails(deleteDoc(doc(as('owner'), 'feedback', 'alice_roles_2026-12')));
+  await assertSucceeds(deleteDoc(doc(as('alice'), 'feedback', 'alice_roles_2026-12')));
+});
