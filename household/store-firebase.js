@@ -1,5 +1,6 @@
 // Firebase store: central storage in Firestore with push updates through live listeners.
 // Same interface as store-demo.js. The Firebase SDK is loaded from Google's CDN only when a config is present.
+import { SCHEMA_VERSION } from './version.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -113,7 +114,7 @@ export async function createFirebaseStore(config) {
           const batch = writeBatch(db); const part = refs.slice(i, i + 400);
           part.forEach(r => batch.update(r, { householdId: hid })); await batch.commit(); updated += part.length;
         }
-        await updateDoc(H(hid), { schemaVersion: 2 });
+        await updateDoc(H(hid), { schemaVersion: SCHEMA_VERSION });
       } catch (e) { throw mapError(e); }
       return updated;
     },
@@ -121,7 +122,7 @@ export async function createFirebaseStore(config) {
     async createHousehold(name, displayName) {
       need(); const hname = cleanName(name, 'Household name'); const dname = cleanName(displayName || user.displayName, 'Your name');
       const hid = doc(collection(db, 'households')).id; const batch = writeBatch(db);
-      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: 2, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' } });
+      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: SCHEMA_VERSION, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' } });
       batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'owner', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp() });
       batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       batch.set(auditRef(hid), auditData('household.create', hname));

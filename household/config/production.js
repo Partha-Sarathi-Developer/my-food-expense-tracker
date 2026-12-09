@@ -10,6 +10,7 @@ export const firebaseConfig = {
 };
 
 export const flags = {
+  errorReportUrl: null,      // https endpoint that receives scrubbed error reports (kind, code, file:line only); null = none sent
   liveSync: true,            // false = always run the local Demo store
   demoFallbackOnError: true, // if Firebase cannot start, fall back to Demo mode (and say so on screen)
   emailLink: false,          // email-link sign-in (turn on only after enabling it in Firebase Auth)

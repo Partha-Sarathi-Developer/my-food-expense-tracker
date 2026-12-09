@@ -2,6 +2,7 @@
 // Each browser TAB acts as a separate signed-in person (identity is kept in sessionStorage), and the
 // "storage" event pushes changes to the other tabs, so you can try the whole flow with no setup.
 // It enforces the same membership and version rules as firestore.rules. It is NOT shared between devices.
+import { SCHEMA_VERSION } from './version.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
 
 const DB_KEY = 'household_demo_db_v1';
@@ -67,14 +68,14 @@ export function createDemoStore() {
       let n = 0;
       Object.values(h.food).forEach(f => { if (f.householdId !== hid) { f.householdId = hid; n++; } });
       Object.values(h.bills).forEach(b => { if (b.householdId !== hid) { b.householdId = hid; n++; } });
-      h.schemaVersion = 2; save(db); notify(); return n;
+      h.schemaVersion = SCHEMA_VERSION; save(db); notify(); return n;
     },
 
     async createHousehold(name) {
       need(); const hname = cleanName(name, 'Household name');
       const db = load(); const hid = 'h_' + rid(10);
       db.households[hid] = {
-        id: hid, name: hname, ownerUid: user.uid, schemaVersion: 2, settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' },
+        id: hid, name: hname, ownerUid: user.uid, schemaVersion: SCHEMA_VERSION, settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' },
         members: { [user.uid]: { uid: user.uid, displayName: user.displayName, role: 'owner', status: 'active', joinedMonth: monthNow() } },
         invites: {}, food: {}, bills: {}, audit: [], locks: {},
       };

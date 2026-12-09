@@ -41,13 +41,13 @@ A tenant is a household. Tasks are grouped by phase and ordered so each phase ca
 - [x] Make sure no names, emails or amounts appear in URLs, logs or analytics. (static scan plus browser check; verified in Demo mode, live Firebase traffic itself was not inspected)
 
 ## Phase 6: Deployment and operations
-- [ ] Create separate Firebase projects for staging and production.
-- [ ] Publish rules from the command line in CI instead of pasting them by hand.
-- [ ] Host over https and set authorized domains per environment.
-- [ ] Set budget alerts and quotas.
-- [ ] Schedule Firestore backups and rehearse a restore.
-- [ ] Add error monitoring that excludes personal data.
-- [ ] Version the rules and data schema together.
+- [~] Create separate Firebase projects for staging and production. (repo side done: staging config slot, deploy guard that refuses a missing or shared project, setup steps in OPERATIONS.md; the staging project itself needs your Firebase account)
+- [~] Publish rules from the command line in CI instead of pasting them by hand. (.github/workflows/deploy.yml, manual run with tests first and production approval; needs the service-account secret and has not run yet)
+- [~] Host over https and set authorized domains per environment. (hosting block with HSTS and security headers, CSP in report-only mode; authorized domains are a console step listed in OPERATIONS.md)
+- [~] Set budget alerts and quotas. (runbook and gcloud commands written; needs the Blaze plan and your Google Cloud account, nothing set yet)
+- [~] Schedule Firestore backups and rehearse a restore. (schedule commands and a rehearsal checklist written; not run, needs Blaze and a staging database)
+- [x] Add error monitoring that excludes personal data. (household/monitor.js, off until errorReportUrl is set; sends only kind, code, file:line, environment and versions)
+- [x] Version the rules and data schema together. (household/version.js, rules header and OPERATIONS.md changelog, checked by a test)
 
 ## Phase 7: Rollout
 - [ ] Run a pilot with two or three households.
