@@ -2,3 +2,4 @@ node_modules/
 firestore-debug.log
 *.log
 package-lock.json
+hh-*.png
