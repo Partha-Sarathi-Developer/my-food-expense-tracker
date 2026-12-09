@@ -1,0 +1,163 @@
+/* Menu navigation + Food Expense week view.
+   Classic script loaded after the tracker and bills scripts. Reuses the tracker's own
+   `store`, `KEY`, prices and render(); adds no storage keys and no dependencies. */
+(() => {
+  'use strict';
+
+  const SCREENS = [
+    { id: 'home',        label: 'Home',        ico: '🏠' },
+    { id: 'food',        label: 'Food',        ico: '🍱' },
+    { id: 'rent',        label: 'Rent & Water', ico: '🏢' },
+    { id: 'electricity', label: 'Electricity', ico: '💡' },
+    { id: 'act',         label: 'ACT Fibre',   ico: '🌐' },
+    { id: 'other',       label: 'Other',       ico: '🧾' },
+    { id: 'history',     label: 'History',     ico: '📅' },
+    { id: 'household',   label: 'Household',   ico: '👥' }
+  ];
+  const IDS = SCREENS.map(s => s.id);
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  // ---- Screens -----------------------------------------------------------
+  const tagged = Array.from(document.querySelectorAll('[data-screen]'));
+  const links = new Map();
+  let active = null;
+
+  function show(id, push) {
+    if (IDS.indexOf(id) < 0) id = 'home';
+    active = id;
+    tagged.forEach(el => {
+      const wanted = el.getAttribute('data-screen').split(/\s+/);
+      el.hidden = wanted.indexOf(id) < 0;
+    });
+    links.forEach((a, key) => {
+      if (key === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+    window.scrollTo(0, 0);
+  }
+
+  function buildMenu() {
+    const nav = document.createElement('nav');
+    nav.className = 'menu-bar';
+    nav.setAttribute('aria-label', 'Main menu');
+    const ul = document.createElement('ul');
+    ul.className = 'menu-list';
+    SCREENS.forEach(s => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'menu-link';
+      a.href = '#' + s.id;
+      const ico = document.createElement('span');
+      ico.className = 'menu-ico'; ico.setAttribute('aria-hidden', 'true'); ico.textContent = s.ico;
+      const txt = document.createElement('span');
+      txt.textContent = s.label;
+      a.append(ico, txt);
+      a.addEventListener('click', ev => { ev.preventDefault(); show(s.id, true); });
+      links.set(s.id, a);
+      li.appendChild(a); ul.appendChild(li);
+    });
+    nav.appendChild(ul);
+    document.body.appendChild(nav);
+  }
+
+  // ---- Food Expense: Monday..Sunday ---------------------------------------
+  let anchor = new Date();
+  const host = document.getElementById('weekView');
+
+  function weekDates(d) {
+    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));   // back to Monday
+    return WEEKDAYS.map((_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  }
+
+  function dayRecord(dateKey) {
+    const month = store[dateKey.slice(0, 7)];
+    const rec = month && typeof month === 'object' ? month[dateKey] : null;
+    return { afternoon: !!(rec && rec.afternoon), evening: !!(rec && rec.evening) };
+  }
+
+  function setMeal(dateKey, meal, on) {
+    const mKey = dateKey.slice(0, 7);
+    if (!store[mKey] || typeof store[mKey] !== 'object') store[mKey] = {};
+    if (!store[mKey][dateKey]) store[mKey][dateKey] = { afternoon: false, evening: false };
+    store[mKey][dateKey][meal] = on;
+    localStorage.setItem(KEY, JSON.stringify(store));
+    buildMonthOptions();
+    render();                       // re-renders the monthly table, history and this view
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function renderWeek() {
+    if (!host) return;
+    const days = weekDates(anchor);
+    const todayKey = formatDateKey(new Date());
+    const fmtD = d => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+
+    const head = el('div', 'wk-head');
+    const prev = el('button', 'wk-nav', '‹'); prev.type = 'button'; prev.setAttribute('aria-label', 'Previous week');
+    const next = el('button', 'wk-nav', '›'); next.type = 'button'; next.setAttribute('aria-label', 'Next week');
+    prev.onclick = () => { anchor = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate() - 7); renderWeek(); };
+    next.onclick = () => { anchor = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate() + 7); renderWeek(); };
+    const title = el('h2', null, 'Week of ' + fmtD(days[0]) + ' – ' + fmtD(days[6]) + ' ' + days[6].getFullYear());
+    head.append(prev, title, next);
+
+    const header = el('div', 'wk-row header');
+    ['Day', 'Afternoon', 'Evening', 'Total'].forEach(t => header.appendChild(el('div', null, t)));
+
+    const list = el('div');
+    let weekTotal = 0;
+    days.forEach((d, i) => {
+      const key = formatDateKey(d);
+      const isWeekend = i >= 5;
+      const row = el('div', 'wk-row' + (isWeekend ? ' off' : '') + (key === todayKey ? ' today' : ''));
+      const dayCell = el('div', 'wk-day', WEEKDAYS[i]);
+      dayCell.appendChild(el('span', 'wk-date', fmtD(d)));
+      row.appendChild(dayCell);
+
+      if (isWeekend) {
+        row.appendChild(el('div', 'wk-off', 'Weekdays only'));
+        row.appendChild(el('div', 'wk-amt', '₹0'));
+      } else {
+        const rec = dayRecord(key);
+        [['afternoon', AFTERNOON_PRICE], ['evening', EVENING_PRICE]].forEach(([meal, price]) => {
+          const label = el('label', 'food-toggle');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox'; cb.checked = rec[meal];
+          cb.setAttribute('aria-label', WEEKDAYS[i] + ' ' + fmtD(d) + ' ' + meal + ' ₹' + price);
+          cb.onchange = () => setMeal(key, meal, cb.checked);
+          label.append(cb, el('span', null, '₹' + price));
+          row.appendChild(label);
+        });
+        const total = (rec.afternoon ? AFTERNOON_PRICE : 0) + (rec.evening ? EVENING_PRICE : 0);
+        weekTotal += total;
+        row.appendChild(el('div', 'wk-amt', '₹' + total));
+      }
+      list.appendChild(row);
+    });
+
+    const foot = el('div', 'wk-foot');
+    foot.append(el('span', null, 'Week total'), el('span', null, '₹' + weekTotal.toLocaleString('en-IN')));
+    host.replaceChildren(head, header, list, foot);
+  }
+
+  // Keep the week view in sync whenever the tracker re-renders (ticks, month change, history tap).
+  const originalRender = render;
+  render = function () { originalRender(); renderWeek(); };
+  monthSelect.onchange = render;
+
+  buildMenu();
+  const fromHash = location.hash.slice(1);
+  const joining = /[?&]join=/.test(location.search);
+  show(IDS.indexOf(fromHash) >= 0 ? fromHash : (joining ? 'household' : 'home'), false);
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.slice(1);
+    if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
+  });
+  renderWeek();
+})();

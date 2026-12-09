@@ -1,0 +1,30 @@
+/* Bottom menu + per-field screens + Food week view. Additive, menu- / wk- prefixed. Same palette as the tracker. */
+.app{padding-bottom:96px}
+[data-screen][hidden]{display:none!important}
+.menu-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid var(--border);box-shadow:0 -6px 20px rgba(20,50,35,.08);padding-bottom:env(safe-area-inset-bottom)}
+.menu-list{display:flex;gap:4px;overflow-x:auto;max-width:980px;margin:0 auto;padding:6px 8px;list-style:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.menu-list::-webkit-scrollbar{display:none}
+.menu-list li{flex:1 0 auto}
+.menu-link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:64px;min-height:48px;padding:6px 10px;border-radius:12px;font-size:11px;font-weight:650;color:var(--muted);text-decoration:none;white-space:nowrap}
+.menu-link .menu-ico{font-size:18px;line-height:1}
+.menu-link:hover{background:#f2f7f4}
+.menu-link:focus-visible{outline:3px solid #8fd1ae;outline-offset:1px}
+.menu-link[aria-current="page"]{background:#e8f5ed;color:var(--primary)}
+.hh-toast{bottom:84px}
+
+.wk{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
+.wk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border)}
+.wk-head h2{margin:0;font-size:16px;text-align:center;flex:1}
+.wk-nav{font:inherit;min-width:44px;min-height:44px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);font-weight:700;cursor:pointer}
+.wk-nav:hover{border-color:var(--primary)}
+.wk-nav:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.wk-row{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #edf1ee}
+.wk-row.header{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}
+.wk-day{font-weight:650}.wk-date{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+.wk-row.off{background:#fafcfb;color:var(--muted)}
+.wk-row.off .wk-off{grid-column:2 / span 2;font-size:12px}
+.wk-row.today{box-shadow:inset 3px 0 0 var(--primary)}
+.wk-amt{font-weight:700;text-align:right}
+.wk-foot{display:flex;justify-content:space-between;padding:14px 16px;font-weight:750;font-size:18px;color:var(--primary)}
+.wk .food-toggle{min-height:44px}
+@media(max-width:500px){.wk-row{padding:10px 10px;gap:4px}.wk-row.header{font-size:9px}}
