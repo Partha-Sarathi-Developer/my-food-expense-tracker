@@ -71,30 +71,32 @@
 </style>
 <link rel="stylesheet" href="household/household.css">
 <link rel="stylesheet" href="menu/menu.css">
+<link rel="stylesheet" href="menu/theme.css">
 </head>
 <body>
 <div class="app">
-<h1>🍱 Weekday Food Expense Tracker</h1>
-<p class="subtitle">Track your ₹70 afternoon and ₹80 evening outside-food expenses — weekdays only.</p>
+<h1 data-screen="home">🍱 Weekday Food Expense Tracker</h1>
+<p class="subtitle" data-screen="home">Track your ₹70 afternoon and ₹80 evening outside-food expenses — weekdays only.</p>
 
 <div class="controls" data-screen="home food rent electricity act other history household">
-  <select id="month"></select>
+  <strong class="screen-title" id="screenTitle" aria-live="polite"></strong>
+  <select id="month" aria-label="Month"></select>
   <span class="status-badge" id="statusBadge">Saved automatically</span>
 </div>
 
 <!-- Shown when the selected month has no saved data but another month does -->
-<div id="fallbackNotice" data-screen="home food" class="status-badge" style="display:none;margin:0 0 12px;"></div>
+<div id="fallbackNotice" data-screen="food" class="status-badge" style="display:none;margin:0 0 12px;"></div>
 
-<section class="stats" data-screen="home food">
+<div id="mealSync" class="status-badge" data-screen="food" data-state="off" style="margin:0 0 12px">Saved on this device. Sign in on the Household screen to keep your ticks in your account.</div>
+
+<section class="wk" id="weekView" data-screen="food" aria-label="Food expenses by day of the week"></section>
+
+<section class="stats" data-screen="food">
   <div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
   <div class="stat"><div class="label">Afternoon</div><div class="value" id="afternoonTotal">₹0</div></div>
   <div class="stat"><div class="label">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
   <div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
 </section>
-
-<div id="mealSync" class="status-badge" data-screen="food" data-state="off" style="margin:0 0 12px">Saved on this device. Sign in on the Household screen to keep your ticks in your account.</div>
-
-<section class="wk" id="weekView" data-screen="food" aria-label="Food expenses by day of the week"></section>
 
 <section class="tracker" data-screen="food">
   <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Afternoon = ₹70 · Evening = ₹80</div></div>
@@ -102,7 +104,7 @@
   <div id="rows"></div>
 </section>
 
-<section class="history-section" data-screen="history">
+<section class="history-section" id="historySection" data-screen="food">
   <div class="hist-head">
     <h3>Month History</h3>
     <button class="dl-pill" id="downloadExcel" type="button" aria-label="Download selected month as Excel">
@@ -112,6 +114,8 @@
   </div>
   <div class="history-list" id="historyList"></div>
 </section>
+
+<section class="dash" id="dashboard" data-screen="home" aria-label="Expense dashboard"></section>
 
 <section class="comb-card" data-screen="home" aria-labelledby="combHeading">
   <div class="comb-head"><h3 id="combHeading">Combined Monthly Total</h3><span class="comb-month" id="combMonth"></span></div>
@@ -661,6 +665,7 @@ render();
     const d = new Date(y, mo - 2, 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   };
+  window.expenseData = { monthTotals, prevMonthKey, fmt };    // read-only helpers for the Home dashboard (menu/dashboard.js)
   function updateCombined(key) {
     const t = monthTotals(key);
     const [y, mo] = key.split('-').map(Number);
@@ -692,7 +697,7 @@ render();
       fill.style.width = (t.total > 0 && present ? (amt / t.total) * 100 : 0).toFixed(1) + '%';
       bar.appendChild(fill);
       btn.append(top, bar);
-      btn.onclick = () => { const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
+      btn.onclick = () => { if (window.showScreen) window.showScreen({ '.tracker': 'food', '#rentHeading': 'rent', '#elecHeading': 'electricity', '#actHeading': 'act', '#otherHeading': 'other' }[target]); const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
       li.appendChild(btn);
       list.appendChild(li);
     });
@@ -740,6 +745,7 @@ render();
 if (location.protocol === "file:") { var hhEl = document.getElementById("household"); if (hhEl) hhEl.innerHTML = "<h3>Household \u00b7 Roommates</h3><p class=\"hh-sub\">Household sharing needs the page to be served over http(s), for example GitHub Pages or a local web server. Your personal tracker above still works.</p>"; }
 </script>
 <script src="menu/menu.js"></script>
+<script src="menu/dashboard.js"></script>
 <script type="module" src="household/app.js"></script>
 </body>
 </html>

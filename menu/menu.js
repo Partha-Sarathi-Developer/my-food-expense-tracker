@@ -6,15 +6,16 @@
 
   const SCREENS = [
     { id: 'home',        label: 'Home',        ico: '🏠' },
-    { id: 'food',        label: 'Food',        ico: '🍱' },
-    { id: 'rent',        label: 'Rent & Water', ico: '🏢' },
-    { id: 'electricity', label: 'Electricity', ico: '💡' },
-    { id: 'act',         label: 'ACT Fibre',   ico: '🌐' },
-    { id: 'other',       label: 'Other',       ico: '🧾' },
-    { id: 'history',     label: 'History',     ico: '📅' },
-    { id: 'household',   label: 'Household',   ico: '👥' }
+    { id: 'food',        label: 'Food',        title: 'Food Expense', ico: '🍱' },
+    { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', ico: '🏢' },
+    { id: 'electricity', label: 'Electricity', title: 'Electricity', ico: '💡' },
+    { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', ico: '🌐' },
+    { id: 'other',       label: 'Other',       title: 'Other Expenses', ico: '🧾' },
+    { id: 'household',   label: 'Household',   title: 'Household', ico: '👥' }
   ];
   const IDS = SCREENS.map(s => s.id);
+  // Old links keep working: #history opens the Food screen at its Month History block.
+  const ALIAS = { history: { screen: 'food', anchor: 'historySection' } };
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   // ---- Screens -----------------------------------------------------------
@@ -25,6 +26,9 @@
   function show(id, push) {
     if (IDS.indexOf(id) < 0) id = 'home';
     active = id;
+    document.body.setAttribute('data-screen', id);
+    const t = document.getElementById('screenTitle');
+    if (t) t.textContent = (SCREENS.find(s => s.id === id) || {}).title || '';
     tagged.forEach(el => {
       const wanted = el.getAttribute('data-screen').split(/\s+/);
       el.hidden = wanted.indexOf(id) < 0;
@@ -34,7 +38,16 @@
     });
     if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
     window.scrollTo(0, 0);
+    window.dispatchEvent(new CustomEvent('screenchange', { detail: { id } }));
   }
+
+  // Open a screen by id or by an old alias (such as 'history'); used by the menu, the hash and other scripts.
+  function go(raw, push) {
+    const al = ALIAS[raw];
+    show(al ? al.screen : raw, push && !al);
+    if (al) { const t = document.getElementById(al.anchor); if (t) t.scrollIntoView({ block: 'start' }); }
+  }
+  window.showScreen = id => go(id, true);
 
   function buildMenu() {
     const nav = document.createElement('nav');
@@ -155,10 +168,10 @@
   buildMenu();
   const fromHash = location.hash.slice(1);
   const joining = /[?&]join=/.test(location.search);
-  show(IDS.indexOf(fromHash) >= 0 ? fromHash : (joining ? 'household' : 'home'), false);
+  go(IDS.indexOf(fromHash) >= 0 || ALIAS[fromHash] ? fromHash : (joining ? 'household' : 'home'), false);
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
-    if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
+    if (ALIAS[id]) go(id, false); else if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
   });
   renderWeek();
 })();
