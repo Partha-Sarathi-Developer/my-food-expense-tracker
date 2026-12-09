@@ -6,12 +6,12 @@
 
   const SCREENS = [
     { id: 'home',        label: 'Home',        ico: '🏠' },
-    { id: 'food',        label: 'Food',        title: 'Food Expense', ico: '🍱' },
-    { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', ico: '🏢' },
-    { id: 'electricity', label: 'Electricity', title: 'Electricity', ico: '💡' },
-    { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', ico: '🌐' },
-    { id: 'other',       label: 'Other',       title: 'Other Expenses', ico: '🧾' },
-    { id: 'household',   label: 'Household',   title: 'Household', ico: '👥' }
+    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon (₹70) and evening (₹80) meals each weekday. See the week, the whole month and past months.', ico: '🍱' },
+    { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.', ico: '🏢' },
+    { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at ₹8 per unit and the change from last month.', ico: '💡' },
+    { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.', ico: '🌐' },
+    { id: 'other',       label: 'Other',       title: 'Other Expenses', desc: 'Add one-off costs such as gas or groceries and see the subtotal for the month.', ico: '🧾' },
+    { id: 'household',   label: 'Household',   title: 'Household', desc: 'Share costs with roommates: add people, split food and bills fairly and settle up. Syncs live when you sign in.', ico: '👥' }
   ];
   const IDS = SCREENS.map(s => s.id);
   // Old links keep working: #history opens the Food screen at its Month History block.
@@ -27,8 +27,11 @@
     if (IDS.indexOf(id) < 0) id = 'home';
     active = id;
     document.body.setAttribute('data-screen', id);
-    const t = document.getElementById('screenTitle');
-    if (t) t.textContent = (SCREENS.find(s => s.id === id) || {}).title || '';
+    const meta = SCREENS.find(s => s.id === id) || {};
+    const t = document.getElementById('screenTitle'); if (t) t.textContent = meta.title || '';
+    const ph = document.getElementById('pageHeadTitle'), pd = document.getElementById('pageHeadDesc');
+    if (ph) ph.textContent = meta.title || '';
+    if (pd) pd.textContent = meta.desc || '';
     tagged.forEach(el => {
       const wanted = el.getAttribute('data-screen').split(/\s+/);
       el.hidden = wanted.indexOf(id) < 0;

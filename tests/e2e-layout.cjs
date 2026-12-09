@@ -25,10 +25,14 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
 
   console.log('== title block: Home only');
   ck('Home shows the big title and subtitle', await vis('.app > h1') && await vis('.subtitle'));
-  ck('Home does not show the slim screen title', !(await vis('#screenTitle')));
+  ck('Home does not show the screen heading block', !(await vis('#pageHead')));
+  ck('Home has exactly one visible h1', (await p.locator('h1:visible').count()) === 1);
   for (const [id, title] of [['food', 'Food Expense'], ['rent', 'Rent & Water'], ['electricity', 'Electricity'], ['act', 'ACT Fibre'], ['other', 'Other Expenses'], ['household', 'Household']]) {
     await go(id);
-    ck(id + ': big title hidden, slim bar names the screen', !(await vis('.app > h1')) && !(await vis('.subtitle')) && (await p.locator('#screenTitle').innerText()) === title);
+    ck(id + ': Home banner hidden, screen has its own heading', !(await vis('.app > h1')) && !(await vis('.subtitle')) && (await p.locator('#pageHeadTitle').innerText()) === title);
+    const desc = (await p.locator('#pageHeadDesc').innerText()).trim();
+    ck(id + ': short description (1-2 sentences)', desc.length > 20 && (desc.match(/[.!?](s|$)/g) || []).length <= 2, desc.length + ' chars');
+    ck(id + ': exactly one visible h1', (await p.locator('h1:visible').count()) === 1);
     ck(id + ': month dropdown still available', await vis('#month'));
   }
 
