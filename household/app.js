@@ -11,7 +11,7 @@ if (!root || !monthSelect) throw new Error('household: host elements missing');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const curMonth = () => monthSelect.value || (new Date().toISOString().slice(0, 7));
 const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const LABELS = { rent: 'Room Rent', water: 'Water Bill', electricity: 'Electricity Bill', act: 'ACT Fibre (internet)' };
+const LABELS = { rent: 'Room Rent', water: 'Water Bill', electricity: 'Electricity Bill', get act() { const p = snap && snap.household && snap.household.settings && snap.household.settings.internetProvider; return (p || 'ACT Fibre') + ' (internet)'; } };
 
 let store, user = null, hid = null, snap = null, status = '', screen = '', tab = 'food', unsub = null, subMonth = null;
 let editing = null;            // { id, version } while a food entry is loaded into the form
@@ -25,6 +25,8 @@ const PENDING_KEY = 'household_pending_join';
 // ---------- helpers ----------
 const activeMembers = () => (snap ? snap.members.filter(m => m.status === 'active') : []).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '') || (a.uid < b.uid ? -1 : 1));
 const nameOf = uid => { const m = snap && snap.members.find(x => x.uid === uid); return m ? m.displayName + (m.status === 'active' ? '' : ' (left)') : 'Former roommate'; };
+let myHouseholds = [];
+const isLocked = m => !!(snap && snap.locks && snap.locks[m]);
 const iAmOwner = () => !!(snap && user && snap.household.ownerUid === user.uid);
 const initials = n => (n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const timeAgo = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; return new Date(t).toLocaleDateString('en-IN'); };
@@ -67,7 +69,10 @@ function signinHtml() {
     <div class="hh-err" id="hhErr" role="alert"></div><button class="hh-btn" id="hhSignIn" type="button">Continue</button>
     <p class="hh-note">Demo mode: each browser tab is a separate person. Open this page in a second tab and join with an invite to see live updates.</p></div>`;
   return `<div class="hh-card"><h4>Sign in to share expenses with roommates</h4>
-    <div class="hh-err" id="hhErr" role="alert"></div><button class="hh-btn" id="hhSignIn" type="button">Sign in with Google</button></div>`;
+    <div class="hh-err" id="hhErr" role="alert"></div><button class="hh-btn" id="hhSignIn" type="button">Sign in with Google</button>
+    ${store.emailLinkSupported ? `<p class="hh-note" style="margin:14px 0 6px">No Google account? Get a one-time sign-in link by email.</p>
+    <div class="hh-field"><label for="hhEmail">Email address</label><input id="hhEmail" type="email" autocomplete="email" inputmode="email"></div>
+    <div class="hh-err" id="hhEmailErr" role="alert"></div><button class="hh-btn ghost" id="hhEmailSend" type="button">Email me a sign-in link</button>` : ''}</div>`;
 }
 function setupHtml() {
   return `<div class="hh-grid"><div class="hh-card"><h4>Create a household</h4>
@@ -78,7 +83,7 @@ function setupHtml() {
     <div class="hh-field"><label for="hhCode">Invite link or code</label><input id="hhCode" placeholder="Paste the link your roommate sent" autocomplete="off"></div>
     <div class="hh-field"><label for="hhMyName2">Your display name</label><input id="hhMyName2" maxlength="60" value="${esc(user ? user.displayName : '')}"></div>
     <div class="hh-err" id="hhErr2" role="alert"></div><button class="hh-btn" id="hhJoin" type="button">Join household</button></div></div>
-    <p><button class="hh-btn ghost small" id="hhSignOut" type="button">Sign out</button></p>`;
+    <p>${hid ? `<button class="hh-btn ghost small" id="hhBack" type="button">Back to my household</button> ` : ''}<button class="hh-btn ghost small" id="hhSignOut" type="button">Sign out</button></p>`;
 }
 function joinHtml() {
   return `<div class="hh-card"><h4>You have been invited to join a household</h4>
@@ -89,9 +94,20 @@ function joinHtml() {
 }
 
 function householdHtml() {
-  return `<div class="hh-grid"><div class="hh-card"><div class="hh-panel-title"><h4 id="hhName2" style="margin:0"></h4><button class="hh-btn ghost small" id="hhSignOut" type="button">Sign out</button></div>
+  return `<div class="hh-grid"><div class="hh-card"><div class="hh-panel-title"><h4 id="hhName2" style="margin:0"></h4><span class="hh-badge" id="hhRole"></span><button class="hh-btn ghost small" id="hhSignOut" type="button">Sign out</button></div>
       <ul class="hh-members" id="hhMembers" aria-label="Roommates"></ul>
-      <div id="hhInviteArea"></div><div class="hh-err" id="hhMemberErr" role="alert"></div></div></div>
+      <div id="hhInviteArea"></div><div class="hh-err" id="hhMemberErr" role="alert"></div>
+      <details id="hhSettings" hidden><summary>Household settings (owner)</summary>
+        <div class="hh-field"><label for="hhsName">Household name</label><input id="hhsName" maxlength="60"></div>
+        <div class="hh-field"><label for="hhsProvider">Internet provider name</label><input id="hhsProvider" maxlength="40"></div>
+        <div class="hh-field"><label for="hhsRate">Electricity rate per unit (&#8377;)</label><input id="hhsRate" inputmode="decimal" autocomplete="off"></div>
+        <div class="hh-field"><label for="hhsCycle">Internet billing cycle (months)</label><input id="hhsCycle" type="number" min="1" max="12" step="1"></div>
+        <div class="hh-err" id="hhsErr" role="alert"></div><button class="hh-btn small" id="hhsSave" type="button">Save settings</button></details>
+      <div class="hh-account"><button class="hh-btn ghost small" id="hhExport" type="button">Download my data</button>
+        <button class="hh-btn ghost small" id="hhLeave" type="button">Leave household</button>
+        <button class="hh-btn danger small" id="hhDeleteAcct" type="button">Delete my account</button>
+        <div class="hh-err" id="hhAcctErr" role="alert"></div></div></div></div>
+    <div id="hhSwitchArea"></div><div id="hhOnboard"></div><div id="hhLockBar" role="status"></div>
     <div class="hh-tabs" role="tablist" aria-label="Expense type">
       <button class="hh-tab" role="tab" data-t="food" id="tab-food" aria-controls="panel-food" type="button">&#127869; Food</button>
       <button class="hh-tab" role="tab" data-t="bills" id="tab-bills" aria-controls="panel-bills" type="button">&#127968; Home Bills</button>
@@ -147,16 +163,27 @@ function peopleOptions(selectedPaid) {
   const ids = new Set(activeMembers().map(m => m.uid)); if (selectedPaid) ids.add(selectedPaid);
   return Array.from(ids).map(id => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join('');
 }
-function fillPeople(container, selectEl, selectedIds, paidBy) {
+function fillPeople(container, selectEl, selectedIds, paidBy, weights) {
   const act = activeMembers().map(m => m.uid);
   const all = Array.from(new Set([...act, ...(selectedIds || [])]));
   const sel = new Set(selectedIds || act);
-  container.innerHTML = '<legend>Split between</legend>' + all.map(id =>
-    `<label><input type="checkbox" value="${esc(id)}" ${sel.has(id) ? 'checked' : ''}>${esc(nameOf(id))}</label>`).join('');
+  container.innerHTML = '<legend>Split between <span class="hh-note">(number = share weight; 1 is an equal share)</span></legend>' + all.map(id => {
+    const w = weights && Number.isInteger(weights[id]) && weights[id] >= 1 ? weights[id] : 1;
+    return `<span class="hh-prow"><label><input type="checkbox" value="${esc(id)}" ${sel.has(id) ? 'checked' : ''}>${esc(nameOf(id))}</label><input class="hh-w" type="number" min="1" max="20" step="1" value="${w}" data-w="${esc(id)}" inputmode="numeric" aria-label="Share weight for ${esc(nameOf(id))}"></span>`;
+  }).join('');
   selectEl.innerHTML = peopleOptions(paidBy);
   selectEl.value = paidBy && all.includes(paidBy) ? paidBy : (user ? user.uid : act[0]);
 }
 const checkedIds = c => $$('input[type=checkbox]:checked', c).map(i => i.value);
+// Unequal split: { personId: whole number 1..20 } for ticked people, or undefined when everyone counts equally.
+function weightsOf(c) {
+  const w = {}; let uneven = false;
+  $$('input[type=checkbox]:checked', c).forEach(cb => {
+    const n = $('input[data-w]', cb.closest('.hh-prow')); const v = n ? Math.round(Number(n.value)) : 1;
+    w[cb.value] = v >= 1 && v <= 20 ? v : 1; if (w[cb.value] !== 1) uneven = true;
+  });
+  return uneven ? w : undefined;
+}
 const peopleSig = () => activeMembers().map(m => m.uid + ':' + m.displayName).join('|');
 
 // ---------- wiring ----------
@@ -166,8 +193,14 @@ function wireSimple() {
     try { await store.signIn(store.mode === 'demo' ? $('#hhName').value : undefined); }
     catch (e) { $('#hhErr').textContent = errText(e); }
   });
+  on('#hhEmailSend', async () => {
+    const err = $('#hhEmailErr'); err.textContent = '';
+    try { await store.sendEmailLink($('#hhEmail').value); err.textContent = 'Check your inbox for the sign-in link, then open it in this browser.'; }
+    catch (e) { err.textContent = errText(e); }
+  });
   const nm = $('#hhName'); if (nm) nm.onkeydown = e => { if (e.key === 'Enter') $('#hhSignIn').click(); };
   on('#hhSignOut', () => store.signOut());
+  on('#hhBack', () => startSubscription());
   on('#hhCreate', async () => {
     const err = $('#hhErr'); err.textContent = '';
     try { hid = await store.createHousehold($('#hhHName').value, $('#hhMyName').value); startSubscription(); }
@@ -199,6 +232,32 @@ function parseInvite(text) {
 function wireHousehold() {
   $('#hhSignOut').onclick = () => { if (unsub) unsub(); unsub = null; hid = null; snap = null; store.signOut(); };
   $$('.hh-tab').forEach(b => { b.onclick = () => { tab = b.dataset.t; paintTabs(); update(); }; });
+  $('#hhsSave').onclick = async () => {
+    const err = $('#hhsErr'); err.textContent = '';
+    try {
+      await store.updateSettings(hid, { name: $('#hhsName').value, internetProvider: $('#hhsProvider').value, electricityRatePaise: toPaise($('#hhsRate').value), actCycleMonths: Number($('#hhsCycle').value) });
+      toast('Settings saved');
+    } catch (e) { err.textContent = errText(e); }
+  };
+  $('#hhExport').onclick = async () => {
+    const err = $('#hhAcctErr'); err.textContent = '';
+    try {
+      const data = await store.exportMyData();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = 'my-tenanttrack-data.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast('Data downloaded');
+    } catch (e) { err.textContent = errText(e); }
+  };
+  $('#hhLeave').onclick = async () => {
+    const err = $('#hhAcctErr'); err.textContent = '';
+    if (!confirm('Leave this household? You lose access immediately. Expenses you added stay, under your name.')) return;
+    try { await store.leaveHousehold(hid); } catch (e) { err.textContent = errText(e); }
+  };
+  $('#hhDeleteAcct').onclick = async () => {
+    const err = $('#hhAcctErr'); err.textContent = '';
+    if (!confirm('Delete your account? This removes your sign-in, your personal meal ticks and your membership. Shared expenses you added stay for your roommates, under your name. This cannot be undone.')) return;
+    try { await store.deleteMyAccount(); toast('Account deleted'); } catch (e) { err.textContent = errText(e); }
+  };
   $('#foodForm').onsubmit = ev => { ev.preventDefault(); saveFood(); };
   $('#fCancel').onclick = () => { editing = null; resetFoodForm(); };
   $$('.hh-bill').forEach(card => {
@@ -219,13 +278,59 @@ function update() {
   if (screen !== 'household' || !snap) return;
   $('#hhName2').textContent = snap.household.name;
   paintMembers();
+  paintRole(); paintSwitch(); paintOnboarding();
   paintTabs();
   const sig = peopleSig();
   if (sig !== lastSig) { lastSig = sig; resetFoodPeople(); CATEGORIES.forEach(refreshCardPeople); lastActive = activeMembers().map(m => m.uid); }
   paintFood();
   CATEGORIES.forEach(syncBillCard);
   paintBillsTotal();
+  paintLock(); paintSettings(); paintLabels();
   if (tab === 'settle') paintSettle();
+}
+
+function paintRole() { const b = $('#hhRole'); if (b) b.textContent = iAmOwner() ? 'Owner' : 'Member'; }
+function paintSwitch() {
+  const a = $('#hhSwitchArea'); if (!a) return;
+  const opts = myHouseholds.map(h => `<option value="${esc(h.id)}" ${h.id === hid ? 'selected' : ''}>${esc(h.name)}</option>`).join('');
+  a.innerHTML = `<div class="hh-switch">${myHouseholds.length > 1 ? `<label for="hhSwitch">Household</label><select id="hhSwitch">${opts}</select>` : ''}<button class="hh-btn ghost small" id="hhNewHH" type="button">Add another household</button></div>`;
+  const sel = $('#hhSwitch');
+  if (sel) sel.onchange = async () => { try { await store.setActiveHousehold(sel.value); afterAuth(); } catch (e) { $('#hhMemberErr').textContent = errText(e); } };
+  $('#hhNewHH').onclick = () => setScreen('setup');
+}
+function paintOnboarding() {
+  const el = $('#hhOnboard'); if (!el) return;
+  const others = activeMembers().filter(m => !user || m.uid !== user.uid).length;
+  const anyBill = Object.keys(snap.bills || {}).length > 0;
+  if (!iAmOwner() || (others > 0 && anyBill)) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="hh-card hh-onboard"><h4>Get your household going</h4><ol class="hh-steps">
+    <li class="done">Household created</li>
+    <li class="${others ? 'done' : ''}">Invite your roommates with <strong>Add roommate</strong> above</li>
+    <li class="${anyBill ? 'done' : ''}">Save your first bills in <strong>Home Bills</strong></li></ol></div>`;
+}
+function paintLock() {
+  const bar = $('#hhLockBar'); if (!bar) return;
+  const m = curMonth(); const locked = isLocked(m);
+  bar.innerHTML = locked
+    ? `<div class="hh-banner">&#128274; ${esc(m)} is locked: no new or changed expenses.${iAmOwner() ? ' <button class="hh-btn ghost small" id="hhLockBtn" type="button">Unlock month</button>' : ''}</div>`
+    : (iAmOwner() ? `<button class="hh-btn ghost small" id="hhLockBtn" type="button">Lock ${esc(m)}</button>` : '');
+  const t = $('#hhLockBtn');
+  if (t) t.onclick = async () => {
+    if (!locked && !confirm('Lock ' + m + '? Nobody can add or change food or bills for that month until you unlock it.')) return;
+    try { await store.setMonthLocked(hid, m, !locked); } catch (e) { $('#hhMemberErr').textContent = errText(e); }
+  };
+  $$('#foodForm input, #foodForm select, #foodForm button, #panel-food li button, .hh-bill input, .hh-bill select, .hh-bill [data-f=save]').forEach(x => { x.disabled = locked; });
+}
+function paintSettings() {
+  const box = $('#hhSettings'); if (!box) return;
+  box.hidden = !iAmOwner(); if (!iAmOwner() || box.dataset.ready === hid) return;
+  box.dataset.ready = hid; const s = snap.household.settings || {};
+  $('#hhsName').value = snap.household.name; $('#hhsProvider').value = s.internetProvider || 'ACT Fibre';
+  $('#hhsRate').value = rupeesInput(s.electricityRatePaise || DEFAULTS.electricityRatePaise); $('#hhsCycle').value = s.actCycleMonths || DEFAULTS.actCycleMonths;
+}
+function paintLabels() {
+  const h = $('#bh-act'); if (h) h.textContent = LABELS.act;
+  const b = $('.hh-bill[data-cat=act] [data-f=save]'); if (b) b.textContent = 'Save ' + LABELS.act.split(' (')[0];
 }
 
 function paintMembers() {
@@ -233,7 +338,12 @@ function paintMembers() {
   ul.innerHTML = snap.members.filter(m => m.status === 'active').sort((a, b) => (a.role === 'owner' ? -1 : 1) - (b.role === 'owner' ? -1 : 1) || a.displayName.localeCompare(b.displayName)).map(m =>
     `<li><span class="hh-avatar" aria-hidden="true">${esc(initials(m.displayName))}</span>
       <span class="grow"><strong>${esc(m.displayName)}</strong>${user && m.uid === user.uid ? ' (you)' : ''}<br><span class="hh-role">${esc(m.role)}</span></span>
-      ${iAmOwner() && m.uid !== user.uid ? `<button class="hh-btn danger small" data-remove="${esc(m.uid)}" type="button" aria-label="Remove ${esc(m.displayName)}">Remove</button>` : ''}</li>`).join('');
+      ${iAmOwner() && m.uid !== user.uid ? `<button class="hh-btn ghost small" data-owner="${esc(m.uid)}" type="button" aria-label="Make ${esc(m.displayName)} the owner">Make owner</button> <button class="hh-btn danger small" data-remove="${esc(m.uid)}" type="button" aria-label="Remove ${esc(m.displayName)}">Remove</button>` : ''}</li>`).join('');
+  $$('[data-owner]').forEach(b => { b.onclick = async () => {
+    if (!confirm('Hand this household to this person? You become a regular member and cannot undo it yourself.')) return;
+    try { await store.transferOwnership(hid, b.dataset.owner); toast('Ownership handed over'); } catch (e) { $('#hhMemberErr').textContent = errText(e); }
+  }; });
+  const leaveBtn = $('#hhLeave'); if (leaveBtn) leaveBtn.hidden = iAmOwner();
   $$('[data-remove]').forEach(b => { b.onclick = async () => {
     if (!confirm('Remove this roommate? They lose access immediately. Past expenses keep their name.')) return;
     try { await store.removeMember(hid, b.dataset.remove); } catch (e) { $('#hhMemberErr').textContent = errText(e); }
@@ -266,7 +376,7 @@ function resetFoodPeople() {
   const keep = checkedIds($('#fPeople')).filter(id => activeIds.includes(id));  // never keep a roommate who left
   const joined = activeMembers().map(m => m.uid).filter(id => !lastActive.includes(id));
   const sel = keep.length || lastActive.length ? [...new Set([...keep, ...joined])] : null;
-  fillPeople($('#fPeople'), $('#fPaidBy'), sel, $('#fPaidBy').value || (user && user.uid));
+  fillPeople($('#fPeople'), $('#fPaidBy'), sel, $('#fPaidBy').value || (user && user.uid), weightsOf($('#fPeople')));
 }
 function resetFoodForm() {
   const m = curMonth(); const t = todayKey();
@@ -283,13 +393,13 @@ function paintFood() {
   $('#foodTotal').textContent = fmt(total);
   const canEdit = f => user && (f.createdBy === user.uid || iAmOwner());
   $('#foodList').innerHTML = items.length ? items.map(f =>
-    `<li><span><strong>${esc(f.note || 'Food')}</strong><br><span class="meta">${esc(f.date)} &middot; paid by ${esc(nameOf(f.paidBy))} &middot; split ${f.participants.length} way${f.participants.length === 1 ? '' : 's'}</span></span>
+    `<li><span><strong>${esc(f.note || 'Food')}</strong><br><span class="meta">${esc(f.date)} &middot; paid by ${esc(nameOf(f.paidBy))} &middot; split ${f.participants.length} way${f.participants.length === 1 ? '' : 's'}${f.weights ? ' (weighted)' : ''}</span></span>
       <span><strong>${fmt(f.amountPaise)}</strong></span>
       ${canEdit(f) ? `<span class="actions"><button class="hh-btn ghost small" data-edit="${esc(f.id)}" type="button">Edit</button><button class="hh-btn danger small" data-del="${esc(f.id)}" type="button">Delete</button></span>` : ''}</li>`).join('')
     : '<li class="meta">No food expenses this month yet.</li>';
   $$('[data-edit]').forEach(b => { b.onclick = () => startEdit(b.dataset.edit); });
   $$('[data-del]').forEach(b => { b.onclick = () => deleteFood(b.dataset.del); });
-  const led = ledger(items.map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants })));
+  const led = ledger(items.map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants, weights: f.weights })));
   $('#foodSummary').innerHTML = ledgerTable('Food: who paid and who owes', led);
 }
 function ledgerTable(title, led) {
@@ -302,7 +412,7 @@ function startEdit(id) {
   const f = snap.food.find(x => x.id === id); if (!f) return;
   editing = { id, version: f.version };
   $('#fDate').value = f.date; $('#fAmount').value = (f.amountPaise / 100).toFixed(2); $('#fNote').value = f.note || '';
-  fillPeople($('#fPeople'), $('#fPaidBy'), f.participants, f.paidBy);
+  fillPeople($('#fPeople'), $('#fPaidBy'), f.participants, f.paidBy, f.weights);
   $('#fSave').textContent = 'Update food expense'; $('#fCancel').hidden = false; $('#fErr').textContent = '';
   $('#fAmount').focus();
 }
@@ -311,7 +421,7 @@ async function saveFood() {
   const amountPaise = toPaise($('#fAmount').value);
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) { err.textContent = 'Enter an amount greater than zero, like 120 or 85.50.'; return; }
   if (($('#fDate').value || '').slice(0, 7) !== curMonth()) { err.textContent = 'Pick a date inside ' + curMonth() + ', the month you are viewing. Change the month above to add to another month.'; return; }
-  const entry = { date: $('#fDate').value, amountPaise, paidBy: $('#fPaidBy').value, participants: checkedIds($('#fPeople')), note: $('#fNote').value };
+  const entry = { date: $('#fDate').value, amountPaise, paidBy: $('#fPaidBy').value, participants: checkedIds($('#fPeople')), weights: weightsOf($('#fPeople')), note: $('#fNote').value };
   busy = true;
   try {
     lastOwnWrite = Date.now();
@@ -337,7 +447,7 @@ const rupeesInput = p => (p / 100).toFixed(2).replace(/\.00$/, '');
 function readCard(cat) {
   const card = $(`.hh-bill[data-cat="${cat}"]`);
   const f = n => $(`[data-f=${n}]`, card);
-  const base = { paidBy: f('paid').value, participants: checkedIds(f('people')) };
+  const base = { paidBy: f('paid').value, participants: checkedIds(f('people')), weights: weightsOf(f('people')) };
   let amount = NaN, data = null;
   if (cat === 'rent' || cat === 'water') {
     amount = toPaise(f('total').value);
@@ -355,7 +465,7 @@ function readCard(cat) {
 function previewCard(cat) {
   const { f, base, amount } = readCard(cat);
   f('amount').textContent = Number.isInteger(amount) ? fmt(amount) : '-';
-  const shares = Number.isInteger(amount) && base.participants.length ? splitPaise(amount, base.participants) : {};
+  const shares = Number.isInteger(amount) && base.participants.length ? splitPaise(amount, base.participants, base.weights || {}) : {};
   f('shares').innerHTML = Object.keys(shares).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map(id => `<li><span>${esc(nameOf(id))}</span><strong>${fmt(shares[id])}</strong></li>`).join('');
   if (cat === 'electricity') {
     const prev = billDoc('electricity', prevMonthKey(curMonth()));
@@ -369,7 +479,7 @@ function previewCard(cat) {
 function fillCard(cat, doc) {
   const { card, f } = readCard(cat);
   const mine = user && user.uid;
-  fillPeople(f('people'), f('paid'), doc ? doc.participants : null, doc ? doc.paidBy : mine);
+  fillPeople(f('people'), f('paid'), doc ? doc.participants : null, doc ? doc.paidBy : mine, doc && doc.weights);
   if (cat === 'rent') f('total').value = rupeesInput(doc ? doc.totalPaise : DEFAULTS.rentPaise);
   else if (cat === 'water') f('total').value = rupeesInput(doc ? doc.totalPaise : DEFAULTS.waterPaise);
   else if (cat === 'electricity') {
@@ -377,7 +487,7 @@ function fillCard(cat, doc) {
     f('prev').value = doc ? doc.prevReading : (prevDoc ? prevDoc.currReading : '');
     f('curr').value = doc ? doc.currReading : '';
     f('rate').value = rupeesInput(doc ? doc.ratePaise : ((snap.household.settings && snap.household.settings.electricityRatePaise) || DEFAULTS.electricityRatePaise));
-  } else { f('quarter').value = rupeesInput(doc ? doc.quarterPaise : DEFAULTS.actQuarterPaise); f('cycle').value = doc ? doc.cycleMonths : DEFAULTS.actCycleMonths; }
+  } else { f('quarter').value = rupeesInput(doc ? doc.quarterPaise : DEFAULTS.actQuarterPaise); f('cycle').value = doc ? doc.cycleMonths : ((snap.household.settings && snap.household.settings.actCycleMonths) || DEFAULTS.actCycleMonths); }
   const meta = f('meta');
   meta.textContent = doc ? 'Saved by ' + nameOf(doc.updatedBy) + ' · ' + timeAgo(doc.updatedAt) : 'Not saved yet for this month (showing defaults).';
   f('banner').hidden = true; f('err').textContent = '';
@@ -390,7 +500,7 @@ function refreshCardPeople(cat) {
   const doc = billDoc(cat);
   if (!dirty[cat]) { fillCard(cat, doc); return; }
   const people = $('[data-f=people]', card), paid = $('[data-f=paid]', card);
-  fillPeople(people, paid, checkedIds(people), paid.value); previewCard(cat);
+  fillPeople(people, paid, checkedIds(people), paid.value, weightsOf(people)); previewCard(cat);
 }
 function syncBillCard(cat) {
   const card = $(`.hh-bill[data-cat="${cat}"]`); if (!card) return;
@@ -420,13 +530,13 @@ async function saveBill(cat) {
   } finally { busy = false; }
 }
 function billItems() {
-  return CATEGORIES.map(cat => { const d = billDoc(cat); return d ? { amountPaise: billAmountPaise(cat, d), paidBy: d.paidBy, participants: d.participants } : null; }).filter(Boolean);
+  return CATEGORIES.map(cat => { const d = billDoc(cat); return d ? { amountPaise: billAmountPaise(cat, d), paidBy: d.paidBy, participants: d.participants, weights: d.weights } : null; }).filter(Boolean);
 }
 function paintBillsTotal() { $('#billsTotal').textContent = fmt(billItems().reduce((a, i) => a + i.amountPaise, 0)); }
 
 // ---------- settle up ----------
 function paintSettle() {
-  const food = ledger(foodItems().map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants })));
+  const food = ledger(foodItems().map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants, weights: f.weights })));
   const bills = ledger(billItems());
   const both = mergeLedgers(food, bills);
   const steps = suggestSettlements(both);
@@ -465,6 +575,7 @@ function startSubscription() {
     const prev = snap; snap = s; announce(prev, s);
     if (screen !== 'household') setScreen('household'); else update();
   }, s => { status = s; paintStatus(); });
+  if (store.getMyHouseholdsDetailed) store.getMyHouseholdsDetailed().then(l => { myHouseholds = l; paintSwitch(); }).catch(() => {});
 }
 async function afterAuth() {
   if (unsub) { unsub(); unsub = null; }
@@ -480,6 +591,7 @@ async function afterAuth() {
 (async function boot() {
   root.innerHTML = '<div class="hh-top"><h3>Household &middot; Roommates</h3></div><p>Loading...</p>';
   store = await createStore();
+  try { if (store.completeEmailLink && await store.completeEmailLink()) history.replaceState(null, '', location.pathname + location.hash); } catch (e) { console.warn(e); }
   const m = location.search.match(/[?&]join=([A-Za-z0-9_-]+)\.([A-Za-z0-9]+)/);
   if (m) { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ hid: m[1], code: m[2] })); history.replaceState(null, '', location.pathname); }
   store.onAuthChange(u => { user = u; afterAuth(); });

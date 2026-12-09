@@ -54,3 +54,15 @@
 .hh-badge.up{background:#fdecec;color:#a33a3a;border-color:#f3c9c9}.hh-badge.down{background:#e8f5ed;color:#19734a;border-color:#c8ebda}
 .hh-privacy{font-size:12px;color:var(--muted);margin-top:14px}
 @media(max-width:500px){.hh{padding:14px 12px;border-radius:14px}.hh-tab{flex:1}}
+
+.hh-account { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8e4; display: flex; flex-wrap: wrap; gap: 8px; }
+.hh-account .hh-err { flex-basis: 100%; }
+
+.hh-prow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hh-prow label { flex: 1; }
+.hh-w { width: 56px; padding: 4px 6px; text-align: center; }
+.hh-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.hh-onboard .hh-steps { margin: 6px 0 0; padding-left: 22px; }
+.hh-onboard .hh-steps li { margin: 4px 0; }
+.hh-onboard .hh-steps li.done { color: #1f7a54; text-decoration: line-through; }
+#hhSettings summary { cursor: pointer; font-weight: 700; margin: 10px 0 6px; }

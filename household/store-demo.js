@@ -51,14 +51,32 @@ export function createDemoStore() {
     async signOut() { user = null; sessionStorage.removeItem(USER_KEY); authListeners.forEach(f => f(null)); },
 
     async getMyHouseholdId() { const db = load(); return need() && db.users[user.uid] || null; },
+    async getMyHouseholds() {
+      need(); const db = load(); const out = [];
+      Object.values(db.households).forEach(h => { const m = h.members[user.uid]; if (m && m.status === 'active') out.push(h.id); });
+      const active = db.users[user.uid]; return active && out.includes(active) ? [active, ...out.filter(x => x !== active)] : out;
+    },
+    async setActiveHousehold(hid) {
+      need(); const db = load();
+      if (!(await this.getMyHouseholds()).includes(hid)) throw new PermissionError('You are not in that household.');
+      db.users[user.uid] = hid; save(db); notify(); return hid;
+    },
+    async migrateHousehold(hid) {
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can upgrade the household.');
+      let n = 0;
+      Object.values(h.food).forEach(f => { if (f.householdId !== hid) { f.householdId = hid; n++; } });
+      Object.values(h.bills).forEach(b => { if (b.householdId !== hid) { b.householdId = hid; n++; } });
+      h.schemaVersion = 2; save(db); notify(); return n;
+    },
 
     async createHousehold(name) {
       need(); const hname = cleanName(name, 'Household name');
       const db = load(); const hid = 'h_' + rid(10);
       db.households[hid] = {
-        id: hid, name: hname, ownerUid: user.uid, settings: { electricityRatePaise: 800, actCycleMonths: 3 },
+        id: hid, name: hname, ownerUid: user.uid, schemaVersion: 2, settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre' },
         members: { [user.uid]: { uid: user.uid, displayName: user.displayName, role: 'owner', status: 'active', joinedMonth: monthNow() } },
-        invites: {}, food: {}, bills: {}, audit: [],
+        invites: {}, food: {}, bills: {}, audit: [], locks: {},
       };
       db.users[user.uid] = hid; audit(db.households[hid], 'household.create', hname);
       save(db); notify(); return hid;
@@ -68,7 +86,7 @@ export function createDemoStore() {
       const db = load(); const h = requireMember(db, hid);
       if (h.ownerUid !== user.uid) throw new PermissionError('Only the household owner can invite roommates.');
       const code = rid(24);
-      h.invites[code] = { createdBy: user.uid, createdAt: Date.now(), expiresAt: Date.now() + 48 * 3600 * 1000, used: false };
+      h.invites[code] = { householdId: hid, createdBy: user.uid, createdAt: Date.now(), expiresAt: Date.now() + 48 * 3600 * 1000, used: false };
       audit(h, 'invite.create', ''); save(db); return code;
     },
 
@@ -82,6 +100,68 @@ export function createDemoStore() {
       h.members[user.uid] = { uid: user.uid, displayName: user.displayName, role: 'member', status: 'active', joinedMonth: monthNow() };
       db.users[user.uid] = hid; audit(h, 'member.join', user.displayName);
       save(db); notify(); return hid;
+    },
+
+    emailLinkSupported: false,
+    async sendEmailLink() { throw new ValidationError('Email sign-in needs live mode (Firebase).'); },
+    async completeEmailLink() { return false; },
+
+    async transferOwnership(hid, newOwnerUid) {
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can hand over the household.');
+      const t = h.members[newOwnerUid];
+      if (newOwnerUid === user.uid) throw new ValidationError('You already own this household.');
+      if (!t || t.status !== 'active') throw new ValidationError('Choose an active member.');
+      h.ownerUid = newOwnerUid; t.role = 'owner'; h.members[user.uid].role = 'member';
+      audit(h, 'owner.transfer', newOwnerUid); save(db); notify();
+    },
+    async leaveHousehold(hid) {
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid === user.uid) throw new ValidationError('Hand the household to another member before you leave.');
+      h.members[user.uid].status = 'removed'; audit(h, 'member.leave', user.uid); save(db); notify();
+    },
+    async exportMyData() {
+      need(); const db = load(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [] };
+      Object.values(db.households).forEach(h => {
+        const m = h.members[user.uid]; if (!m) return;
+        out.households.push({ id: h.id, name: h.name, membership: m, foodEntriesYouAdded: Object.entries(h.food).filter(([, f]) => f.createdBy === user.uid).map(([id, f]) => ({ id, ...f })) });
+      });
+      return out;
+    },
+    async deleteMyAccount() {
+      need(); const db = load();
+      for (const h of Object.values(db.households)) {
+        const m = h.members[user.uid]; if (!m || m.status !== 'active') continue;
+        if (h.ownerUid === user.uid) {
+          if (Object.values(h.members).some(x => x.uid !== user.uid && x.status === 'active')) throw new ValidationError('Hand over ownership of your household first.');
+          continue;
+        }
+        m.status = 'removed';
+      }
+      delete db.users[user.uid]; save(db);
+      const uid = user.uid; user = null; sessionStorage.removeItem(USER_KEY); authListeners.forEach(f => f(null)); notify(); return uid;
+    },
+
+    async getMyHouseholdsDetailed() {
+      need(); const db = load();
+      const ids = await this.getMyHouseholds();
+      return ids.map(id => ({ id, name: db.households[id].name }));
+    },
+    async setMonthLocked(hid, month, locked) {
+      if (!isMonth(month)) throw new ValidationError('Invalid month.');
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can lock a month.');
+      h.locks = h.locks || {}; h.locks[month] = !!locked; audit(h, locked ? 'month.lock' : 'month.unlock', month); save(db); notify();
+    },
+    async updateSettings(hid, p) {
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can change settings.');
+      if (p.name !== undefined) h.name = cleanName(p.name, 'Household name');
+      h.settings = h.settings || {};
+      if (p.internetProvider !== undefined) h.settings.internetProvider = cleanName(p.internetProvider, 'Internet provider').slice(0, 40);
+      if (p.electricityRatePaise !== undefined) { if (!Number.isInteger(p.electricityRatePaise) || p.electricityRatePaise <= 0) throw new ValidationError('Enter a valid electricity rate.'); h.settings.electricityRatePaise = p.electricityRatePaise; }
+      if (p.actCycleMonths !== undefined) { if (!Number.isInteger(p.actCycleMonths) || p.actCycleMonths < 1 || p.actCycleMonths > 12) throw new ValidationError('Billing cycle must be 1 to 12 months.'); h.settings.actCycleMonths = p.actCycleMonths; }
+      save(db); notify();
     },
 
     async removeMember(hid, uid) {
@@ -103,7 +183,7 @@ export function createDemoStore() {
           household: { id: h.id, name: h.name, ownerUid: h.ownerUid, settings: h.settings },
           members: Object.values(h.members),
           food: Object.entries(h.food).filter(([, f]) => want.has(f.month)).map(([id, f]) => ({ id, ...f })),
-          bills,
+          bills, locks: { ...(h.locks || {}) },
         });
         onStatus && onStatus('demo');
       };
@@ -114,9 +194,10 @@ export function createDemoStore() {
     async addFood(hid, entry) {
       const db = load(); const h = requireMember(db, hid);
       const e = cleanFood(entry);
+      if (h.locks && h.locks[e.month]) throw new PermissionError('This month is locked.');
       if (!h.members[e.paidBy] || e.participants.some(p => !h.members[p])) throw new ValidationError('Unknown roommate selected.');
       const id = entry.id || 'f_' + rid(14);
-      h.food[id] = { ...e, version: 1, deleted: false, createdBy: user.uid, createdAt: Date.now(), updatedAt: Date.now() };
+      h.food[id] = { ...e, householdId: hid, version: 1, deleted: false, createdBy: user.uid, createdAt: Date.now(), updatedAt: Date.now() };
       audit(h, 'food.add', id); save(db); notify(); return id;
     },
     async updateFood(hid, id, expectedVersion, patch) {
@@ -125,7 +206,10 @@ export function createDemoStore() {
       if (cur.version !== expectedVersion) throw new ConflictError();
       if (cur.createdBy !== user.uid && h.ownerUid !== user.uid) throw new PermissionError('Only the person who added this (or the owner) can change it.');
       const e = cleanFood({ ...cur, ...patch });
-      h.food[id] = { ...cur, ...e, version: cur.version + 1, updatedAt: Date.now() };
+      if (h.locks && (h.locks[cur.month] || h.locks[e.month])) throw new PermissionError('This month is locked.');
+      const next = { ...cur, ...e, householdId: hid, version: cur.version + 1, updatedAt: Date.now() };
+      if (!e.weights) delete next.weights;
+      h.food[id] = next;
       audit(h, 'food.update', id); save(db); notify();
     },
     async deleteFood(hid, id, expectedVersion) {
@@ -133,7 +217,8 @@ export function createDemoStore() {
       if (!cur) throw new ConflictError('This entry no longer exists.');
       if (cur.version !== expectedVersion) throw new ConflictError();
       if (cur.createdBy !== user.uid && h.ownerUid !== user.uid) throw new PermissionError('Only the person who added this (or the owner) can delete it.');
-      h.food[id] = { ...cur, deleted: true, version: cur.version + 1, updatedAt: Date.now() };
+      if (h.locks && h.locks[cur.month]) throw new PermissionError('This month is locked.');
+      h.food[id] = { ...cur, householdId: hid, deleted: true, version: cur.version + 1, updatedAt: Date.now() };
       audit(h, 'food.delete', id); save(db); notify();
     },
 
@@ -142,9 +227,10 @@ export function createDemoStore() {
       const db = load(); const h = requireMember(db, hid);
       const clean = cleanBill(category, data);
       if (!h.members[clean.paidBy] || clean.participants.some(p => !h.members[p])) throw new ValidationError('Unknown roommate selected.');
+      if (h.locks && h.locks[month]) throw new PermissionError('This month is locked.');
       const key = month + '/' + category; const cur = h.bills[key];
       if ((cur ? cur.version : 0) !== expectedVersion) throw new ConflictError();
-      h.bills[key] = { category, month, ...clean, version: (cur ? cur.version : 0) + 1, updatedBy: user.uid, updatedAt: Date.now() };
+      h.bills[key] = { householdId: hid, category, month, ...clean, version: (cur ? cur.version : 0) + 1, updatedBy: user.uid, updatedAt: Date.now() };
       audit(h, 'bill.save', key); save(db); notify();
     },
   };

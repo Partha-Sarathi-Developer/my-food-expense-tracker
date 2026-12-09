@@ -24,7 +24,7 @@ export async function createFirebaseStore(config) {
   const auth = authMod.getAuth(app);
   // Offline cache shared by all tabs: edits made offline are queued and sent on reconnect.
   const db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
-  const { doc, collection, query, where, onSnapshot, setDoc, getDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, Timestamp } = fs;
+  const { doc, collection, query, where, onSnapshot, setDoc, getDoc, getDocs, updateDoc, writeBatch, runTransaction, serverTimestamp, Timestamp, arrayUnion } = fs;
   // Test-only hook: automated tests set window.__HH_EMULATOR__ to talk to the local Firebase emulators. Never set in production.
   const emu = typeof window !== 'undefined' ? window.__HH_EMULATOR__ : null;
   if (emu) { fs.connectFirestoreEmulator(db, emu.host, emu.firestorePort); authMod.connectAuthEmulator(auth, 'http://' + emu.host + ':' + emu.authPort, { disableWarnings: true }); }
@@ -48,18 +48,82 @@ export async function createFirebaseStore(config) {
     async signIn() { await authMod.signInWithPopup(auth, new authMod.GoogleAuthProvider()); },
     async signOut() { await authMod.signOut(auth); },
 
+    // Email-link sign-in for roommates without a Google account. Needs "Email link" switched on in Firebase Authentication.
+    emailLinkSupported: true,
+    async sendEmailLink(email) {
+      const e = String(email || '').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new ValidationError('Enter a valid email address.');
+      try {
+        await authMod.sendSignInLinkToEmail(auth, e, { url: location.origin + location.pathname, handleCodeInApp: true });
+        localStorage.setItem('hh_email_for_signin', e);
+      } catch (err) { throw new Error('Could not send the sign-in link. ' + (err && err.code ? '(' + err.code + ')' : '')); }
+    },
+    // Call on page load: finishes sign-in when the person opens the emailed link. Returns true when it signed someone in.
+    async completeEmailLink() {
+      if (!authMod.isSignInWithEmailLink(auth, location.href)) return false;
+      let e = localStorage.getItem('hh_email_for_signin');
+      if (!e) e = (typeof prompt === 'function' && prompt('Confirm your email address to finish signing in')) || '';
+      if (!e) throw new ValidationError('Email needed to finish signing in.');
+      try { await authMod.signInWithEmailLink(auth, e.trim(), location.href); localStorage.removeItem('hh_email_for_signin'); }
+      catch (err) { throw new Error('This sign-in link is invalid or expired. Ask for a new one.'); }
+      return true;
+    },
+
     async getMyHouseholdId() {
       need();
       try { const s = await getDoc(doc(db, 'users', user.uid)); return s.exists() ? s.data().householdId || null : null; }
       catch (e) { throw mapError(e); }
     },
 
+    // Every household the signed-in person belongs to (the active one first). A person can be in several, for example after moving.
+    async getMyHouseholds() {
+      need();
+      try {
+        const s = await getDoc(doc(db, 'users', user.uid)); if (!s.exists()) return [];
+        const d = s.data(); const all = Array.isArray(d.householdIds) ? d.householdIds : [];
+        return [...new Set([d.householdId, ...all].filter(Boolean))];
+      } catch (e) { throw mapError(e); }
+    },
+    // Switch the active household. Refused unless it is one you already belong to.
+    async setActiveHousehold(hid) {
+      need();
+      const mine = await this.getMyHouseholds();
+      if (!mine.includes(hid)) throw new PermissionError('You are not in that household.');
+      try { await setDoc(doc(db, 'users', user.uid), { householdId: hid, householdIds: mine }, { merge: true }); }
+      catch (e) { throw mapError(e); }
+      return hid;
+    },
+
+    // One-time upgrade of an older household (schema 1) to schema 2: stamps householdId on every food entry and bill.
+    // Owner only. Safe to run again: documents that are already stamped are skipped.
+    async migrateHousehold(hid) {
+      need(); let updated = 0;
+      try {
+        const hs = await getDoc(H(hid)); if (!hs.exists()) throw new ValidationError('Household not found.');
+        const refs = [];
+        (await getDocs(collection(db, 'households', hid, 'foodEntries'))).forEach(d => { if (d.data().householdId !== hid) refs.push(d.ref); });
+        // Month documents may not exist on their own (only their bills sub-collection), so look at the last 36 months.
+        const now = new Date();
+        for (let i = 0; i < 36; i++) {
+          const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+          const m = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+          (await getDocs(collection(db, 'households', hid, 'months', m, 'bills'))).forEach(b => { if (b.data().householdId !== hid) refs.push(b.ref); });
+        }
+        for (let i = 0; i < refs.length; i += 400) {
+          const batch = writeBatch(db); const part = refs.slice(i, i + 400);
+          part.forEach(r => batch.update(r, { householdId: hid })); await batch.commit(); updated += part.length;
+        }
+        await updateDoc(H(hid), { schemaVersion: 2 });
+      } catch (e) { throw mapError(e); }
+      return updated;
+    },
+
     async createHousehold(name, displayName) {
       need(); const hname = cleanName(name, 'Household name'); const dname = cleanName(displayName || user.displayName, 'Your name');
       const hid = doc(collection(db, 'households')).id; const batch = writeBatch(db);
-      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: 1, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3 } });
+      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: 2, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre' } });
       batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'owner', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp() });
-      batch.set(doc(db, 'users', user.uid), { householdId: hid });
+      batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       batch.set(auditRef(hid), auditData('household.create', hname));
       try { await batch.commit(); } catch (e) { throw mapError(e); }
       return hid;
@@ -69,7 +133,7 @@ export async function createFirebaseStore(config) {
       need(); const code = randomCode(24);
       try {
         await setDoc(doc(db, 'households', hid, 'invites', code), {
-          createdBy: user.uid, createdAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 48 * 3600 * 1000), used: false,
+          householdId: hid, createdBy: user.uid, createdAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 48 * 3600 * 1000), used: false,
         });
       } catch (e) { throw mapError(e); }
       return code;
@@ -80,9 +144,107 @@ export async function createFirebaseStore(config) {
       const batch = writeBatch(db);
       batch.update(doc(db, 'households', hid, 'invites', code), { used: true, usedBy: user.uid });
       batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'member', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp(), inviteCode: code });
-      batch.set(doc(db, 'users', user.uid), { householdId: hid });
+      batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       try { await batch.commit(); } catch (e) { throw mapError(e); }
       return hid;
+    },
+
+    // Hand the household to another active member. Both roles change in one batch, so there is never zero or two owners.
+    async transferOwnership(hid, newOwnerUid) {
+      need();
+      if (newOwnerUid === user.uid) throw new ValidationError('You already own this household.');
+      const batch = writeBatch(db);
+      batch.update(H(hid), { ownerUid: newOwnerUid });
+      batch.update(doc(db, 'households', hid, 'members', newOwnerUid), { role: 'owner' });
+      batch.update(doc(db, 'households', hid, 'members', user.uid), { role: 'member' });
+      batch.set(auditRef(hid), auditData('owner.transfer', newOwnerUid));
+      try { await batch.commit(); } catch (e) { throw mapError(e); }
+    },
+
+    // A member leaves. The owner cannot leave without handing the household over first.
+    async leaveHousehold(hid) {
+      need();
+      try {
+        const me = await getDoc(doc(db, 'households', hid, 'members', user.uid));
+        if (me.exists() && me.data().role === 'owner') throw new ValidationError('Hand the household to another member before you leave.');
+        await updateDoc(doc(db, 'households', hid, 'members', user.uid), { status: 'removed', removedAt: serverTimestamp() });
+      } catch (e) { throw mapError(e); }
+    },
+
+    // Everything the app holds about the signed-in person, as plain JSON (to download).
+    async exportMyData() {
+      need(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [] };
+      try {
+        const ids = await this.getMyHouseholds();
+        for (const hid of ids) {
+          const mem = await getDoc(doc(db, 'households', hid, 'members', user.uid));
+          if (!mem.exists() || mem.data().status !== 'active') { out.households.push({ id: hid, membership: mem.exists() ? mem.data() : null }); continue; }
+          const hh = await getDoc(H(hid));
+          const mine = [];
+          (await getDocs(query(collection(db, 'households', hid, 'foodEntries'), where('createdBy', '==', user.uid)))).forEach(d => mine.push({ id: d.id, ...d.data() }));
+          out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem.data(), foodEntriesYouAdded: mine });
+        }
+        (await getDocs(collection(db, 'users', user.uid, 'meals'))).forEach(d => out.meals.push({ date: d.id, ...d.data() }));
+      } catch (e) { throw mapError(e); }
+      return JSON.parse(JSON.stringify(out, (k, v) => (v && typeof v.toMillis === 'function' ? new Date(v.toMillis()).toISOString() : v)));
+    },
+
+    // Leave every household, delete personal meal ticks and the pointer document, then delete the sign-in account.
+    // Shared expenses you added stay (the other members need them for settling up); they keep your name.
+    // The owner of a household with other active members must transfer ownership first.
+    async deleteMyAccount() {
+      need();
+      try {
+        for (const hid of await this.getMyHouseholds()) {
+          const mem = await getDoc(doc(db, 'households', hid, 'members', user.uid));
+          if (!mem.exists() || mem.data().status !== 'active') continue;
+          if (mem.data().role === 'owner') {
+            const all = await getDocs(collection(db, 'households', hid, 'members'));
+            if (all.docs.some(d => d.id !== user.uid && d.data().status === 'active')) throw new ValidationError('Hand over ownership of your household first.');
+            continue; // sole member: nothing to hand over
+          }
+          await updateDoc(doc(db, 'households', hid, 'members', user.uid), { status: 'removed', removedAt: serverTimestamp() });
+        }
+        const meals = await getDocs(collection(db, 'users', user.uid, 'meals'));
+        for (let i = 0; i < meals.docs.length; i += 400) { const b = writeBatch(db); meals.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+        await fs.deleteDoc(doc(db, 'users', user.uid));
+        await authMod.deleteUser(auth.currentUser);
+      } catch (e) {
+        if (e && e.code === 'auth/requires-recent-login') throw new Error('For safety, sign out, sign in again, then delete your account right away.');
+        throw mapError(e);
+      }
+    },
+
+    // Households this person is an active member of, with their names (for the switcher).
+    async getMyHouseholdsDetailed() {
+      need(); const out = [];
+      for (const id of await this.getMyHouseholds()) {
+        try {
+          const m = await getDoc(doc(db, 'households', id, 'members', user.uid)); if (!m.exists() || m.data().status !== 'active') continue;
+          const h = await getDoc(H(id)); if (h.exists()) out.push({ id, name: h.data().name });
+        } catch (e) { /* not readable: skip */ }
+      }
+      return out;
+    },
+
+    // Owner only: lock or unlock a finished month (no new or changed food entries or bills while locked).
+    async setMonthLocked(hid, month, locked) {
+      need(); if (!isMonth(month)) throw new ValidationError('Invalid month.');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'households', hid, 'months', month), { householdId: hid, locked: !!locked, lockedBy: user.uid, lockedAt: serverTimestamp() });
+      batch.set(auditRef(hid), auditData(locked ? 'month.lock' : 'month.unlock', month));
+      try { await batch.commit(); } catch (e) { throw mapError(e); }
+    },
+
+    // Owner only: household name and defaults (internet provider label, electricity rate, internet cycle months).
+    async updateSettings(hid, p) {
+      need(); const upd = {};
+      if (p.name !== undefined) upd.name = cleanName(p.name, 'Household name');
+      if (p.internetProvider !== undefined) upd['settings.internetProvider'] = cleanName(p.internetProvider, 'Internet provider').slice(0, 40);
+      if (p.electricityRatePaise !== undefined) { if (!Number.isInteger(p.electricityRatePaise) || p.electricityRatePaise <= 0 || p.electricityRatePaise > 100000) throw new ValidationError('Enter a valid electricity rate.'); upd['settings.electricityRatePaise'] = p.electricityRatePaise; }
+      if (p.actCycleMonths !== undefined) { if (!Number.isInteger(p.actCycleMonths) || p.actCycleMonths < 1 || p.actCycleMonths > 12) throw new ValidationError('Billing cycle must be 1 to 12 months.'); upd['settings.actCycleMonths'] = p.actCycleMonths; }
+      if (!Object.keys(upd).length) return;
+      try { await updateDoc(H(hid), upd); } catch (e) { throw mapError(e); }
     },
 
     async removeMember(hid, uid) {
@@ -93,14 +255,14 @@ export async function createFirebaseStore(config) {
 
     // One live listener per collection. Any change anywhere is pushed to cb() as a fresh merged snapshot.
     subscribe(hid, months, cb, onStatus) {
-      const state = { household: null, members: [], food: [], bills: {} };
+      const state = { household: null, members: [], food: [], bills: {}, locks: {} };
       const pending = new Set(); let denied = false; let queued = false;
       const emit = () => {
         if (queued) return; queued = true;
         Promise.resolve().then(() => {
           queued = false;
           if (denied || !state.household) { cb(null); return; }
-          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills });
+          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks });
           onStatus && onStatus(!navigator.onLine ? 'offline' : pending.size ? 'pending' : 'live');
         });
       };
@@ -114,6 +276,9 @@ export async function createFirebaseStore(config) {
       }, fail));
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'members'), { includeMetadataChanges: true }, s => {
         track('m', s); state.members = s.docs.map(d => ({ uid: d.id, ...d.data() })); emit();
+      }, fail));
+      unsubs.push(onSnapshot(collection(db, 'households', hid, 'months'), { includeMetadataChanges: true }, s => {
+        track('l', s); state.locks = {}; s.docs.forEach(d => { state.locks[d.id] = d.data().locked === true; }); emit();
       }, fail));
       const ms10 = months.slice(0, 10);
       unsubs.push(onSnapshot(query(collection(db, 'households', hid, 'foodEntries'), where('month', 'in', ms10)), { includeMetadataChanges: true }, s => {
@@ -136,7 +301,7 @@ export async function createFirebaseStore(config) {
     async addFood(hid, entry) {
       need(); const e = cleanFood(entry); const id = entry.id || crypto.randomUUID();
       const batch = writeBatch(db);
-      batch.set(doc(db, 'households', hid, 'foodEntries', id), { ...e, version: 1, deleted: false, createdBy: user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      batch.set(doc(db, 'households', hid, 'foodEntries', id), { ...e, householdId: hid, version: 1, deleted: false, createdBy: user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       batch.set(auditRef(hid), auditData('food.add', id));
       try { await batch.commit(); } catch (err) { throw mapError(err); }
       return id;
@@ -152,7 +317,9 @@ export async function createFirebaseStore(config) {
           const cur = snap.data();
           if (cur.version !== expectedVersion) throw new ConflictError();
           const e = cleanFood({ ...cur, ...patch });
-          tx.set(ref, { ...cur, ...e, version: cur.version + 1, updatedAt: serverTimestamp() });
+          const next = { ...cur, ...e, householdId: hid, version: cur.version + 1, updatedAt: serverTimestamp() };
+          if (!e.weights) delete next.weights;     // edited back to an equal split
+          tx.set(ref, next);
           tx.set(auditRef(hid), auditData('food.update', id));
         });
       } catch (err) { throw mapError(err); }
@@ -165,7 +332,7 @@ export async function createFirebaseStore(config) {
           if (!snap.exists()) throw new ConflictError('This entry no longer exists.');
           const cur = snap.data();
           if (cur.version !== expectedVersion) throw new ConflictError();
-          tx.set(ref, { ...cur, deleted: true, version: cur.version + 1, updatedAt: serverTimestamp() });
+          tx.set(ref, { ...cur, householdId: hid, deleted: true, version: cur.version + 1, updatedAt: serverTimestamp() });
           tx.set(auditRef(hid), auditData('food.delete', id));
         });
       } catch (err) { throw mapError(err); }
@@ -195,7 +362,7 @@ export async function createFirebaseStore(config) {
         await runTransaction(db, async tx => {
           const snap = await tx.get(ref); const cur = snap.exists() ? snap.data() : null;
           if ((cur ? cur.version : 0) !== expectedVersion) throw new ConflictError();
-          tx.set(ref, { category, month, ...clean, version: (cur ? cur.version : 0) + 1, updatedBy: user.uid, updatedAt: serverTimestamp() });
+          tx.set(ref, { householdId: hid, category, month, ...clean, version: (cur ? cur.version : 0) + 1, updatedBy: user.uid, updatedAt: serverTimestamp() });
           tx.set(auditRef(hid), auditData('bill.save', month + '/' + category));
         });
       } catch (err) { throw mapError(err); }

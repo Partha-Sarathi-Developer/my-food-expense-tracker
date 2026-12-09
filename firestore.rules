@@ -24,6 +24,20 @@ service cloud.firestore {
     }
     function isOwner(hid) { return isMember(hid) && get(hhPath(hid)).data.ownerUid == request.auth.uid; }
 
+    // One-time schema upgrade (v1 -> v2): the owner may add the missing householdId to an old document and change nothing else.
+    function backfill(hid) {
+      return isOwner(hid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['householdId'])
+        && request.resource.data.householdId == hid;
+    }
+
+    function monthPath(hid, m) { return /databases/$(database)/documents/households/$(hid)/months/$(m); }
+    // A month the owner has locked takes no new or changed food entries or bills.
+    function monthOpen(hid, m) { return !exists(monthPath(hid, m)) || get(monthPath(hid, m)).data.get('locked', false) != true; }
+    function okWeights(d) {
+      return !('weights' in d) || (d.weights is map && d.weights.size() <= 20 && d.weights.keys().hasOnly(d.participants));
+    }
+
     function isPaise(v) { return v is int && v >= 0 && v <= 1000000000; }
     function okText(v, max) { return v is string && v.size() >= 1 && v.size() <= max; }
     function okPeople(d) {
@@ -36,6 +50,7 @@ service cloud.firestore {
       let inv = /databases/$(database)/documents/households/$(hid)/invites/$(code);
       return code is string
         && exists(inv)
+        && get(inv).data.get('householdId', hid) == hid
         && get(inv).data.used == false
         && get(inv).data.expiresAt > request.time
         && getAfter(inv).data.used == true
@@ -46,9 +61,13 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['householdId'])
-        && okText(request.resource.data.householdId, 64);
-      allow delete: if false;
+        && request.resource.data.keys().hasOnly(['householdId', 'householdIds'])
+        && okText(request.resource.data.householdId, 64)
+        && (!('householdIds' in request.resource.data)
+            || (request.resource.data.householdIds is list && request.resource.data.householdIds.size() <= 20
+                && request.resource.data.householdId in request.resource.data.householdIds));
+      // Only you can delete your own pointer (part of "delete my account").
+      allow delete: if signedIn() && request.auth.uid == uid;
 
       // Personal meal ticks: one document per day (document id = YYYY-MM-DD). Private to the owner, never deleted
       // (unticking writes false), and shaped exactly so nothing else can be stored here.
@@ -63,7 +82,8 @@ service cloud.firestore {
           && request.resource.data.afternoon is bool
           && request.resource.data.evening is bool
           && request.resource.data.updatedAt == request.time;
-        allow delete: if false;
+        // The app untick writes false and never deletes a day; only the owner may delete (part of "delete my account").
+        allow delete: if signedIn() && request.auth.uid == uid;
       }
     }
 
@@ -72,7 +92,17 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && okText(request.resource.data.name, 60);
-      allow update: if isOwner(hid) && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow update: if isOwner(hid)
+        && request.resource.data.get('schemaVersion', 1) >= resource.data.get('schemaVersion', 1)
+        && okText(request.resource.data.name, 60)
+        && (!('settings' in request.resource.data) || !('internetProvider' in request.resource.data.settings)
+            || okText(request.resource.data.settings.internetProvider, 40))
+        && (request.resource.data.ownerUid == resource.data.ownerUid
+            // Handing the household to another ACTIVE member: both member roles must flip in the same batch.
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid'])
+                && get(memberPath(hid, request.resource.data.ownerUid)).data.status == 'active'
+                && getAfter(memberPath(hid, request.resource.data.ownerUid)).data.role == 'owner'
+                && getAfter(memberPath(hid, request.auth.uid)).data.role == 'member'));
       allow delete: if false;
 
       match /members/{uid} {
@@ -88,6 +118,16 @@ service cloud.firestore {
         // The owner can remove other people. A removed person can come back only with a fresh invite.
         allow update: if (isOwner(hid) && uid != request.auth.uid
                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
+          // Ownership transfer: only the current owner, only the role field, only together with the household's new ownerUid.
+          || (isOwner(hid) && getAfter(hhPath(hid)).data.ownerUid != request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+              && ((uid == request.auth.uid && request.resource.data.role == 'member')
+                  || (uid == getAfter(hhPath(hid)).data.ownerUid && resource.data.status == 'active' && request.resource.data.role == 'owner')))
+          // Leaving: a plain member can mark themselves removed. The owner must transfer ownership first.
+          || (signedIn() && request.auth.uid == uid
+              && resource.data.status == 'active' && resource.data.role == 'member'
+              && request.resource.data.status == 'removed'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
           || (signedIn() && request.auth.uid == uid
               && resource.data.status == 'removed'
               && request.resource.data.status == 'active'
@@ -100,11 +140,12 @@ service cloud.firestore {
         allow get: if signedIn();
         allow list: if isOwner(hid);
         allow create: if isOwner(hid)
-          && request.resource.data.keys().hasOnly(['createdBy', 'createdAt', 'expiresAt', 'used'])
+          && request.resource.data.keys().hasOnly(['createdBy', 'createdAt', 'expiresAt', 'used', 'householdId'])
+          && request.resource.data.get('householdId', hid) == hid
           && request.resource.data.used == false
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.expiresAt > request.time
-          && request.resource.data.expiresAt < request.time + duration.value(7, 'd');
+          && request.resource.data.expiresAt < request.time + duration.value(3, 'd');
         // Consume once: only used and usedBy may change, only false -> true, only by the person joining.
         allow update: if signedIn()
           && resource.data.used == false
@@ -117,7 +158,9 @@ service cloud.firestore {
 
       match /foodEntries/{id} {
         function validFood(d) {
-          return d.keys().hasOnly(['date', 'month', 'amountPaise', 'paidBy', 'participants', 'note', 'version', 'deleted', 'createdBy', 'createdAt', 'updatedAt'])
+          return d.keys().hasOnly(['householdId', 'date', 'month', 'amountPaise', 'paidBy', 'participants', 'note', 'weights', 'version', 'deleted', 'createdBy', 'createdAt', 'updatedAt'])
+            && d.householdId == hid
+            && okWeights(d)
             && d.date is string && d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
             && d.month is string && d.month == d.date[0:7]
             && isPaise(d.amountPaise) && d.amountPaise > 0
@@ -127,19 +170,36 @@ service cloud.firestore {
         }
         allow read: if isMember(hid);
         allow create: if isMember(hid) && validFood(request.resource.data)
+          && monthOpen(hid, request.resource.data.month)
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.version == 1
           && request.resource.data.deleted == false;
-        allow update: if isMember(hid) && validFood(request.resource.data)
-          && request.resource.data.version == resource.data.version + 1
-          && request.resource.data.createdBy == resource.data.createdBy
-          && (resource.data.createdBy == request.auth.uid || isOwner(hid));
+        allow update: if (isMember(hid) && validFood(request.resource.data)
+            && monthOpen(hid, resource.data.month) && monthOpen(hid, request.resource.data.month)
+            && request.resource.data.version == resource.data.version + 1
+            && request.resource.data.createdBy == resource.data.createdBy
+            && (resource.data.createdBy == request.auth.uid || isOwner(hid)))
+          || backfill(hid);
+        allow delete: if false;
+      }
+
+      // The owner locks a finished month. Everyone in the household can see the lock.
+      match /months/{month} {
+        allow read: if isMember(hid);
+        allow create, update: if isOwner(hid)
+          && month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && request.resource.data.keys().hasOnly(['householdId', 'locked', 'lockedBy', 'lockedAt'])
+          && request.resource.data.householdId == hid
+          && request.resource.data.locked is bool
+          && request.resource.data.lockedBy == request.auth.uid;
         allow delete: if false;
       }
 
       match /months/{month}/bills/{category} {
         function validBill(d) {
-          return d.keys().hasOnly(['category', 'month', 'totalPaise', 'quarterPaise', 'cycleMonths', 'prevReading', 'currReading', 'ratePaise', 'paidBy', 'participants', 'version', 'updatedBy', 'updatedAt'])
+          return d.keys().hasOnly(['householdId', 'category', 'month', 'totalPaise', 'quarterPaise', 'cycleMonths', 'prevReading', 'currReading', 'ratePaise', 'paidBy', 'participants', 'weights', 'version', 'updatedBy', 'updatedAt'])
+            && d.householdId == hid
+            && okWeights(d)
             && d.category == category && d.month == month
             && category in ['rent', 'water', 'electricity', 'act']
             && month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
@@ -153,9 +213,10 @@ service cloud.firestore {
                       && isPaise(d.ratePaise) && d.ratePaise > 0));
         }
         allow read: if isMember(hid);
-        allow create: if isMember(hid) && validBill(request.resource.data) && request.resource.data.version == 1;
-        allow update: if isMember(hid) && validBill(request.resource.data)
-          && request.resource.data.version == resource.data.version + 1;
+        allow create: if isMember(hid) && validBill(request.resource.data) && monthOpen(hid, month) && request.resource.data.version == 1;
+        allow update: if (isMember(hid) && validBill(request.resource.data) && monthOpen(hid, month)
+            && request.resource.data.version == resource.data.version + 1)
+          || backfill(hid);
         allow delete: if false;
       }
 
