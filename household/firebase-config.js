@@ -8,4 +8,11 @@
 // };
 //
 // The web config is not a secret. Your data is protected by firestore.rules, not by hiding this file.
-export const firebaseConfig = null;
+export const firebaseConfig = {
+  apiKey: "AIzaSyDzIYe9mdRuHEnnRSbbcliwRPsGfNZaiGk",
+  authDomain: "roomate-expenses-3f5b4.firebaseapp.com",
+  projectId: "roomate-expenses-3f5b4",
+  storageBucket: "roomate-expenses-3f5b4.firebasestorage.app",
+  messagingSenderId: "195930192634",
+  appId: "1:195930192634:web:cf8f83808eeddd64246743"
+};
