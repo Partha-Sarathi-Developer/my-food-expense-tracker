@@ -26,14 +26,14 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   console.log('== title block: Home only');
   ck('Home shows the big title and subtitle', await vis('.app > h1') && await vis('.subtitle'));
   ck('Home does not show the slim screen title', !(await vis('#screenTitle')));
-  for (const [id, title] of [['food', 'Food Expense'], ['rent', 'Rent & Water'], ['electricity', 'Electricity'], ['act', 'ACT Fibre'], ['other', 'Other Expenses'], ['history', 'Month History'], ['household', 'Household']]) {
+  for (const [id, title] of [['food', 'Food Expense'], ['rent', 'Rent & Water'], ['electricity', 'Electricity'], ['act', 'ACT Fibre'], ['other', 'Other Expenses'], ['household', 'Household']]) {
     await go(id);
     ck(id + ': big title hidden, slim bar names the screen', !(await vis('.app > h1')) && !(await vis('.subtitle')) && (await p.locator('#screenTitle').innerText()) === title);
     ck(id + ': month dropdown still available', await vis('#month'));
   }
 
   console.log('== slim bar stays on screen while scrolling');
-  await go('history'); await p.evaluate(() => window.scrollTo(0, 400)); await p.waitForTimeout(150);
+  await go('food'); await p.evaluate(() => window.scrollTo(0, 400)); await p.waitForTimeout(150);
   const bar = await p.locator('.controls').boundingBox();
   ck('top bar sticks to the top', bar && bar.y >= -1 && bar.y <= 2, bar && 'y=' + Math.round(bar.y));
   ck('slim bar is compact (under 70px)', bar && bar.height < 70, bar && 'h=' + Math.round(bar.height));
@@ -41,18 +41,18 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
 
   console.log('== Food screen order and content');
   await go('food');
-  const order = await p.evaluate(() => ['#mealSync', '#weekView', '.stats', '.tracker'].map(s => document.querySelector(s).getBoundingClientRect().top + scrollY));
-  ck('order: sync chip, week view, total tiles, monthly table', order.every((v, i) => i === 0 || v > order[i - 1]), order.map(Math.round).join(' < '));
+  const order = await p.evaluate(() => ['#mealSync', '#weekView', '.stats', '.tracker', '#historySection'].map(s => document.querySelector(s).getBoundingClientRect().top + scrollY));
+  ck('order: sync chip, week view, total tiles, monthly table, month history', order.every((v, i) => i === 0 || v > order[i - 1]), order.map(Math.round).join(' < '));
   ck('total tiles still show correct figures', (await p.locator('#grandTotal').innerText()) !== '' && (await p.locator('#weekdayCount').innerText()) !== '0');
   ck('Food no longer starts with the tiles', (await p.evaluate(() => document.querySelector('.stats').getBoundingClientRect().top)) > (await p.evaluate(() => document.querySelector('#weekView').getBoundingClientRect().top)));
 
-  console.log('== Home still has tiles and combined total');
+  console.log('== Home has the dashboard and combined total');
   await go('home');
-  ck('Home shows tiles and combined card', await vis('.stats') && await vis('.comb-card'));
+  ck('Home shows dashboard and combined card', await vis('#dashboard') && await vis('.comb-card'));
   ck('Home does not show the "no records" notice', !(await vis('#fallbackNotice')));
 
   console.log('== nothing overflows at 375px');
-  for (const id of ['home', 'food', 'rent', 'electricity', 'act', 'other', 'history', 'household']) {
+  for (const id of ['home', 'food', 'rent', 'electricity', 'act', 'other', 'household']) {
     await go(id);
     ck(id + ': no sideways scroll', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
   }
@@ -70,14 +70,14 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   await p.evaluate(() => 0);
   const hex = h => { const n = parseInt(h.slice(1), 16); return 'rgb(' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(',') + ')'; };
   for (const [name, fg, bg] of pairs) { const r = ratio(fg, bg.startsWith('#') ? hex(bg) : bg); ck(name + ' contrast', r >= 4.5, r.toFixed(2) + ':1'); }
-  await go('history');
+  await go('food');
   const dl = await p.evaluate(() => { const e = document.querySelector('.dl-pill'); return [getComputedStyle(e).color, '#1d8055']; });
   ck('Download pill text on its lightest green', ratio(dl[0], hex(dl[1])) >= 4.5, ratio(dl[0], hex(dl[1])).toFixed(2) + ':1');
   const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-link, .dl-pill, #month')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
   ck('tap targets are at least 44px', tap.every(v => v >= 44), 'smallest ' + Math.round(Math.min(...tap)) + 'px');
 
   console.log('== screenshots');
-  for (const id of ['home', 'food', 'history', 'electricity']) { await go(id); await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: 'screenshots/theme-' + id + '.png' }); }
+  for (const id of ['home', 'food', 'electricity']) { await go(id); await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: 'screenshots/theme-' + id + '.png' }); }
   ck('no JS errors', errs.length === 0, errs.join(' | '));
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   await b.close(); process.exit(fail ? 1 : 0);
