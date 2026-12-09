@@ -31,6 +31,15 @@ service cloud.firestore {
         && request.resource.data.householdId == hid;
     }
 
+    // Household display settings: only known currencies, number formats and split rules.
+    function okSettings(s) {
+      return s is map
+        && (!('internetProvider' in s) || okText(s.internetProvider, 40))
+        && (!('currency' in s) || s.currency in ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'])
+        && (!('locale' in s) || s.locale in ['en-IN', 'en-US', 'en-GB', 'en-AU', 'en-CA', 'de-DE', 'fr-FR', 'es-ES'])
+        && (!('defaultSplit' in s) || s.defaultSplit in ['everyone', 'payer']);
+    }
+
     function monthPath(hid, m) { return /databases/$(database)/documents/households/$(hid)/months/$(m); }
     // A month the owner has locked takes no new or changed food entries or bills.
     function monthOpen(hid, m) { return !exists(monthPath(hid, m)) || get(monthPath(hid, m)).data.get('locked', false) != true; }
@@ -91,12 +100,12 @@ service cloud.firestore {
       allow read: if isMember(hid);
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
-        && okText(request.resource.data.name, 60);
+        && okText(request.resource.data.name, 60)
+        && (!('settings' in request.resource.data) || okSettings(request.resource.data.settings));
       allow update: if isOwner(hid)
         && request.resource.data.get('schemaVersion', 1) >= resource.data.get('schemaVersion', 1)
         && okText(request.resource.data.name, 60)
-        && (!('settings' in request.resource.data) || !('internetProvider' in request.resource.data.settings)
-            || okText(request.resource.data.settings.internetProvider, 40))
+        && (!('settings' in request.resource.data) || okSettings(request.resource.data.settings))
         && (request.resource.data.ownerUid == resource.data.ownerUid
             // Handing the household to another ACTIVE member: both member roles must flip in the same batch.
             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid'])

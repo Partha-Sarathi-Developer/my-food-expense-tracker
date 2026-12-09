@@ -45,9 +45,60 @@ Do not skip step 3. Without the rules your data is either closed to everyone (pr
 - Locking a finished month.
 - Moving your old single-browser data into a household (personal ticks sync to your own account, not into the household).
 
+## Environments and settings
+
+Every setting the app reads, and where it lives.
+
+### Environments (one Firebase project each)
+
+The page works out its environment from the address it is served from (`household/env.js`):
+
+| Served from | Environment | Config file | Default |
+|---|---|---|---|
+| `localhost`, `127.0.0.1`, `*.localhost` | development | `household/config/development.js` | `null` = Demo mode (nothing leaves your browser) |
+| a host name containing `staging` | staging | `household/config/staging.js` | `null` until a staging project exists (Phase 6) |
+| anything else | production | `household/config/production.js` | the live Firebase project |
+
+- To use a real Firebase project in an environment, paste its web config into that environment's file. The web config is not a secret; `firestore.rules` protects the data.
+- On localhost only, `?env=staging` or `?env=production` loads another environment's config (for example `http://localhost:5173/?env=production` to try the live project from your machine). A public site ignores `?env=`, so it cannot be pushed into another environment.
+- `household/firebase-config.js` only picks the active file. Edit the files in `household/config/`.
+
+### Feature flags (`flags` in each config file)
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `liveSync` | `true` uses Firebase when the environment has a config; `false` always uses the local Demo store | `true` |
+| `demoFallbackOnError` | If Firebase cannot start, fall back to Demo mode and say so on screen. `false` shows the failure instead | `true` |
+| `emailLink` | Show email-link sign-in. Turn it on only after enabling Email link in Firebase Authentication | production `false`, others `true` |
+
+On localhost, `?mode=demo` forces the Demo store whatever the flags say.
+
+### Household settings (owner only: Household > Household settings)
+
+Stored on the household document (`settings`). Every member sees them. `firestore.rules` rejects values outside these lists.
+
+| Setting | Values | Default | Effect |
+|---|---|---|---|
+| Household name | 1 to 60 characters | what you typed at creation | Shown on every screen and in the switcher |
+| Internet provider name | 1 to 40 characters | ACT Fibre | Label of the internet bill card and the settle-up line |
+| Electricity rate per unit | a positive amount | 8.00 | Starting rate on the electricity card |
+| Internet billing cycle (months) | 1 to 12 | 3 | Starting cycle on the internet card |
+| Currency | INR, USD, EUR, GBP, AED, SGD, AUD, CAD | INR | Symbol on every amount. Money is always stored as whole minor units (paise or cents); only the display changes |
+| Number format | en-IN, en-US, en-GB, en-AU, en-CA, de-DE, fr-FR, es-ES | en-IN | Digit grouping and decimal mark (12,34,567.89 or 1,234,567.89) |
+| New entries are split between | Everyone, or Only the payer | Everyone | Who is ticked by default on a new food entry or bill |
+
+Changing the currency does not convert existing amounts. It relabels them.
+
+### Per-entry and per-month controls
+
+- **Share weights** (1 to 20 per person) on a food entry or bill give an unequal split. 1 each is an equal split.
+- **Month lock** (owner): a locked month takes no new, edited or deleted food entries or bills until it is unlocked.
+
 ## Tests
 
-- `npm test` runs the split-logic unit tests.
+- `npm test` runs the unit tests: split maths, the Demo store, weights, month lock, settings, environments, edit conflicts and privacy checks.
+- `npm run test:e2e` starts its own static server and runs the Playwright browser tests in Demo mode (run `npx playwright install chromium` once): two households side by side, an edit conflict between two members, currency settings, and a check that no names, notes or amounts appear in addresses, requests or the console.
+- `npm run test:all` runs unit, rules and browser tests. GitHub Actions runs the same three on every push and pull request (`.github/workflows/ci.yml`).
 - `node tests/e2e-household.cjs` runs the three-person Demo-mode flow in a browser (see the file header).
-- `npm install` then `npm run test:rules` runs 20 tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, that the documents the app writes are accepted, and that personal meal ticks are private and well-formed. The emulator needs no Firebase account or project.
+- `npm install` then `npm run test:rules` runs the tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, that the documents the app writes are accepted, and that personal meal ticks are private and well-formed. The emulator needs no Firebase account or project.
 - `node tests/e2e-meals-sync.cjs` (site on port 8765 and the Auth + Firestore emulators running; see the file header) checks in a real browser that ticks are stored in Firebase, sync live between two devices, queue offline, and never cross accounts.

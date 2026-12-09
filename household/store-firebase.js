@@ -1,6 +1,6 @@
 // Firebase store: central storage in Firestore with push updates through live listeners.
 // Same interface as store-demo.js. The Firebase SDK is loaded from Google's CDN only when a config is present.
-import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, isMonth } from './validate.js';
+import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const monthNow = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -121,7 +121,7 @@ export async function createFirebaseStore(config) {
     async createHousehold(name, displayName) {
       need(); const hname = cleanName(name, 'Household name'); const dname = cleanName(displayName || user.displayName, 'Your name');
       const hid = doc(collection(db, 'households')).id; const batch = writeBatch(db);
-      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: 2, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre' } });
+      batch.set(H(hid), { name: hname, ownerUid: user.uid, schemaVersion: 2, createdAt: serverTimestamp(), settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' } });
       batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'owner', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp() });
       batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       batch.set(auditRef(hid), auditData('household.create', hname));
@@ -240,6 +240,7 @@ export async function createFirebaseStore(config) {
     async updateSettings(hid, p) {
       need(); const upd = {};
       if (p.name !== undefined) upd.name = cleanName(p.name, 'Household name');
+      const ch = cleanChoices(p); for (const k of Object.keys(ch)) upd['settings.' + k] = ch[k];
       if (p.internetProvider !== undefined) upd['settings.internetProvider'] = cleanName(p.internetProvider, 'Internet provider').slice(0, 40);
       if (p.electricityRatePaise !== undefined) { if (!Number.isInteger(p.electricityRatePaise) || p.electricityRatePaise <= 0 || p.electricityRatePaise > 100000) throw new ValidationError('Enter a valid electricity rate.'); upd['settings.electricityRatePaise'] = p.electricityRatePaise; }
       if (p.actCycleMonths !== undefined) { if (!Number.isInteger(p.actCycleMonths) || p.actCycleMonths < 1 || p.actCycleMonths > 12) throw new ValidationError('Billing cycle must be 1 to 12 months.'); upd['settings.actCycleMonths'] = p.actCycleMonths; }

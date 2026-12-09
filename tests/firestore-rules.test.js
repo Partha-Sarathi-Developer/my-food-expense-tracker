@@ -579,3 +579,39 @@ test('settings: owner only; name must be sane; provider label is short text', as
   await assertFails(updateDoc(doc(o, 'households', H), { 'settings.internetProvider': 'y'.repeat(41) }));
   await assertFails(updateDoc(doc(o, 'households', H), { 'settings.internetProvider': 42 }));
 });
+
+// ---- Phase 4: currency, locale and default split settings ----
+
+test('settings: only supported currency, number format and split rule', async () => {
+  const o = as('owner'); const ref = doc(o, 'households', H);
+  await assertSucceeds(updateDoc(ref, { 'settings.currency': 'USD', 'settings.locale': 'en-US', 'settings.defaultSplit': 'payer' }));
+  await assertFails(updateDoc(ref, { 'settings.currency': 'JPY' }));
+  await assertFails(updateDoc(ref, { 'settings.currency': 5 }));
+  await assertFails(updateDoc(ref, { 'settings.locale': 'ar-EG' }));
+  await assertFails(updateDoc(ref, { 'settings.defaultSplit': 'random' }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H), { 'settings.currency': 'EUR' }));         // members cannot
+  await assertFails(updateDoc(doc(as('stranger'), 'households', H), { 'settings.currency': 'EUR' }));
+});
+
+test('settings: a new household cannot be created with an unsupported currency', async () => {
+  const c = as('carol');
+  await assertFails(setDoc(doc(c, 'households', 'new1'), { name: 'X', ownerUid: 'carol', schemaVersion: 2, settings: { currency: 'JPY' } }));
+  await assertFails(setDoc(doc(c, 'households', 'new1'), { name: 'X', ownerUid: 'carol', schemaVersion: 2, settings: 'nope' }));
+});
+
+// ---- Phase 5: two members editing the same bill or entry ----
+
+test('concurrency: of two edits made from the same version only the first is accepted', async () => {
+  const bref = u => doc(as(u), 'households', H, 'months', '2026-12', 'bills', 'rent');
+  await assertSucceeds(setDoc(bref('alice'), bill('rent')));                                                   // v1
+  // Alice and Owner both opened v1 and both save v2
+  await assertSucceeds(setDoc(bref('alice'), bill('rent', { version: 2, totalPaise: 710000 })));
+  await assertFails(setDoc(bref('owner'), bill('rent', { version: 2, totalPaise: 720000, updatedBy: 'owner' })));  // stale: v2 already exists
+  await assertFails(setDoc(bref('owner'), bill('rent', { version: 4, totalPaise: 720000, updatedBy: 'owner' })));  // cannot skip ahead either
+  await assertSucceeds(setDoc(bref('owner'), bill('rent', { version: 3, totalPaise: 720000, updatedBy: 'owner' })));  // after refreshing
+  const fref = u => doc(as(u), 'households', H, 'foodEntries', 'tea');
+  await assertSucceeds(setDoc(fref('alice'), food()));
+  await assertSucceeds(setDoc(fref('alice'), food({ version: 2, note: 'one' })));
+  await assertFails(setDoc(fref('owner'), food({ version: 2, note: 'two', createdBy: 'alice' })));                  // same stale version
+  await assertFails(setDoc(fref('owner'), food({ version: 2, deleted: true, createdBy: 'alice' })));                // stale delete
+});

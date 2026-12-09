@@ -2,7 +2,8 @@
 // All money is integer paise; all splitting goes through split.js. Remote changes are pushed in by the store.
 import { createStore } from './store.js';
 import { startMealSync } from './meals-sync.js';
-import { CATEGORIES, DEFAULTS, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
+import { flags } from './flags.js';
+import { CATEGORIES, DEFAULTS, CURRENCIES, LOCALES, setFormat, currencySymbol, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
 
 const root = document.getElementById('household');
 const monthSelect = document.getElementById('month');
@@ -70,7 +71,7 @@ function signinHtml() {
     <p class="hh-note">Demo mode: each browser tab is a separate person. Open this page in a second tab and join with an invite to see live updates.</p></div>`;
   return `<div class="hh-card"><h4>Sign in to share expenses with roommates</h4>
     <div class="hh-err" id="hhErr" role="alert"></div><button class="hh-btn" id="hhSignIn" type="button">Sign in with Google</button>
-    ${store.emailLinkSupported ? `<p class="hh-note" style="margin:14px 0 6px">No Google account? Get a one-time sign-in link by email.</p>
+    ${store.emailLinkSupported && flags.emailLink ? `<p class="hh-note" style="margin:14px 0 6px">No Google account? Get a one-time sign-in link by email.</p>
     <div class="hh-field"><label for="hhEmail">Email address</label><input id="hhEmail" type="email" autocomplete="email" inputmode="email"></div>
     <div class="hh-err" id="hhEmailErr" role="alert"></div><button class="hh-btn ghost" id="hhEmailSend" type="button">Email me a sign-in link</button>` : ''}</div>`;
 }
@@ -100,8 +101,11 @@ function householdHtml() {
       <details id="hhSettings" hidden><summary>Household settings (owner)</summary>
         <div class="hh-field"><label for="hhsName">Household name</label><input id="hhsName" maxlength="60"></div>
         <div class="hh-field"><label for="hhsProvider">Internet provider name</label><input id="hhsProvider" maxlength="40"></div>
-        <div class="hh-field"><label for="hhsRate">Electricity rate per unit (&#8377;)</label><input id="hhsRate" inputmode="decimal" autocomplete="off"></div>
+        <div class="hh-field"><label for="hhsRate">Electricity rate per unit (<span class="cur">&#8377;</span>)</label><input id="hhsRate" inputmode="decimal" autocomplete="off"></div>
         <div class="hh-field"><label for="hhsCycle">Internet billing cycle (months)</label><input id="hhsCycle" type="number" min="1" max="12" step="1"></div>
+        <div class="hh-field"><label for="hhsCurrency">Currency</label><select id="hhsCurrency">${opts(CURRENCIES)}</select></div>
+        <div class="hh-field"><label for="hhsLocale">Number format</label><select id="hhsLocale">${opts(LOCALES)}</select></div>
+        <div class="hh-field"><label for="hhsSplit">New entries are split between</label><select id="hhsSplit"><option value="everyone">Everyone</option><option value="payer">Only the payer (tick people yourself)</option></select></div>
         <div class="hh-err" id="hhsErr" role="alert"></div><button class="hh-btn small" id="hhsSave" type="button">Save settings</button></details>
       <div class="hh-account"><button class="hh-btn ghost small" id="hhExport" type="button">Download my data</button>
         <button class="hh-btn ghost small" id="hhLeave" type="button">Leave household</button>
@@ -121,7 +125,7 @@ function foodPanelHtml() {
   return `<div class="hh-panel-title"><h4>Food expenses (shared)</h4><span class="hh-bigtotal" id="foodTotal"></span></div>
     <form id="foodForm" class="hh-card" novalidate>
       <div class="hh-field"><label for="fDate">Date</label><input id="fDate" type="date"></div>
-      <div class="hh-field"><label for="fAmount">Amount (&#8377;)</label><input id="fAmount" type="text" inputmode="decimal" autocomplete="off"></div>
+      <div class="hh-field"><label for="fAmount">Amount (<span class="cur">&#8377;</span>)</label><input id="fAmount" type="text" inputmode="decimal" autocomplete="off"></div>
       <div class="hh-field"><label for="fNote">What was it? (optional)</label><input id="fNote" maxlength="120" autocomplete="off"></div>
       <div class="hh-field"><label for="fPaidBy">Paid by</label><select id="fPaidBy"></select></div>
       <fieldset class="hh-people" id="fPeople"><legend>Split between</legend></fieldset>
@@ -134,12 +138,12 @@ function foodPanelHtml() {
 
 function billCardHtml(cat) {
   const fields = {
-    rent: `<div class="hh-field"><label for="b-${cat}-total">Total rent (&#8377;)</label><input id="b-${cat}-total" data-f="total" inputmode="decimal" autocomplete="off"></div>`,
-    water: `<div class="hh-field"><label for="b-${cat}-total">Water bill (&#8377;)</label><input id="b-${cat}-total" data-f="total" inputmode="decimal" autocomplete="off"></div>`,
+    rent: `<div class="hh-field"><label for="b-${cat}-total">Total rent (<span class="cur">&#8377;</span>)</label><input id="b-${cat}-total" data-f="total" inputmode="decimal" autocomplete="off"></div>`,
+    water: `<div class="hh-field"><label for="b-${cat}-total">Water bill (<span class="cur">&#8377;</span>)</label><input id="b-${cat}-total" data-f="total" inputmode="decimal" autocomplete="off"></div>`,
     electricity: `<div class="hh-field"><label for="b-${cat}-prev">Previous meter reading</label><input id="b-${cat}-prev" data-f="prev" type="number" inputmode="decimal" min="0" step="any"></div>
       <div class="hh-field"><label for="b-${cat}-curr">Current meter reading</label><input id="b-${cat}-curr" data-f="curr" type="number" inputmode="decimal" min="0" step="any"></div>
-      <div class="hh-field"><label for="b-${cat}-rate">Rate per unit (&#8377;)</label><input id="b-${cat}-rate" data-f="rate" inputmode="decimal" autocomplete="off"></div>`,
-    act: `<div class="hh-field"><label for="b-${cat}-quarter">Plan amount for the billing cycle (&#8377;)</label><input id="b-${cat}-quarter" data-f="quarter" inputmode="decimal" autocomplete="off"></div>
+      <div class="hh-field"><label for="b-${cat}-rate">Rate per unit (<span class="cur">&#8377;</span>)</label><input id="b-${cat}-rate" data-f="rate" inputmode="decimal" autocomplete="off"></div>`,
+    act: `<div class="hh-field"><label for="b-${cat}-quarter">Plan amount for the billing cycle (<span class="cur">&#8377;</span>)</label><input id="b-${cat}-quarter" data-f="quarter" inputmode="decimal" autocomplete="off"></div>
       <div class="hh-field"><label for="b-${cat}-cycle">Cycle length (months)</label><input id="b-${cat}-cycle" data-f="cycle" type="number" min="1" max="12" step="1"></div>`,
   }[cat];
   return `<article class="hh-card hh-bill" data-cat="${cat}" aria-labelledby="bh-${cat}"><h4 id="bh-${cat}">${LABELS[cat]}</h4>${fields}
@@ -166,7 +170,7 @@ function peopleOptions(selectedPaid) {
 function fillPeople(container, selectEl, selectedIds, paidBy, weights) {
   const act = activeMembers().map(m => m.uid);
   const all = Array.from(new Set([...act, ...(selectedIds || [])]));
-  const sel = new Set(selectedIds || act);
+  const sel = new Set(selectedIds || (splitRule() === 'payer' && (paidBy || user) ? [paidBy || user.uid] : act));
   container.innerHTML = '<legend>Split between <span class="hh-note">(number = share weight; 1 is an equal share)</span></legend>' + all.map(id => {
     const w = weights && Number.isInteger(weights[id]) && weights[id] >= 1 ? weights[id] : 1;
     return `<span class="hh-prow"><label><input type="checkbox" value="${esc(id)}" ${sel.has(id) ? 'checked' : ''}>${esc(nameOf(id))}</label><input class="hh-w" type="number" min="1" max="20" step="1" value="${w}" data-w="${esc(id)}" inputmode="numeric" aria-label="Share weight for ${esc(nameOf(id))}"></span>`;
@@ -235,7 +239,7 @@ function wireHousehold() {
   $('#hhsSave').onclick = async () => {
     const err = $('#hhsErr'); err.textContent = '';
     try {
-      await store.updateSettings(hid, { name: $('#hhsName').value, internetProvider: $('#hhsProvider').value, electricityRatePaise: toPaise($('#hhsRate').value), actCycleMonths: Number($('#hhsCycle').value) });
+      await store.updateSettings(hid, { name: $('#hhsName').value, internetProvider: $('#hhsProvider').value, electricityRatePaise: toPaise($('#hhsRate').value), actCycleMonths: Number($('#hhsCycle').value), currency: $('#hhsCurrency').value, locale: $('#hhsLocale').value, defaultSplit: $('#hhsSplit').value });
       toast('Settings saved');
     } catch (e) { err.textContent = errText(e); }
   };
@@ -277,6 +281,7 @@ let lastSig = '';
 function update() {
   if (screen !== 'household' || !snap) return;
   $('#hhName2').textContent = snap.household.name;
+  applyFormat();
   paintMembers();
   paintRole(); paintSwitch(); paintOnboarding();
   paintTabs();
@@ -289,6 +294,14 @@ function update() {
   if (tab === 'settle') paintSettle();
 }
 
+// Currency symbol and number format follow the household's settings (the money itself is always stored as paise).
+function applyFormat() {
+  const s = (snap && snap.household && snap.household.settings) || {};
+  setFormat({ currency: s.currency, locale: s.locale });
+  $$('.cur').forEach(e => { e.textContent = currencySymbol(); });
+}
+const splitRule = () => (snap && snap.household && snap.household.settings && snap.household.settings.defaultSplit) || 'everyone';
+function opts(list) { return list.map(v => '<option>' + v + '</option>').join(''); }
 function paintRole() { const b = $('#hhRole'); if (b) b.textContent = iAmOwner() ? 'Owner' : 'Member'; }
 function paintSwitch() {
   const a = $('#hhSwitchArea'); if (!a) return;
@@ -327,6 +340,7 @@ function paintSettings() {
   box.dataset.ready = hid; const s = snap.household.settings || {};
   $('#hhsName').value = snap.household.name; $('#hhsProvider').value = s.internetProvider || 'ACT Fibre';
   $('#hhsRate').value = rupeesInput(s.electricityRatePaise || DEFAULTS.electricityRatePaise); $('#hhsCycle').value = s.actCycleMonths || DEFAULTS.actCycleMonths;
+  $('#hhsCurrency').value = s.currency || 'INR'; $('#hhsLocale').value = s.locale || 'en-IN'; $('#hhsSplit').value = s.defaultSplit || 'everyone';
 }
 function paintLabels() {
   const h = $('#bh-act'); if (h) h.textContent = LABELS.act;
@@ -374,7 +388,7 @@ function resetFoodPeople() {
   // Keep who is ticked, and tick anyone who just joined so a new roommate is included by default.
   const activeIds = activeMembers().map(m => m.uid);
   const keep = checkedIds($('#fPeople')).filter(id => activeIds.includes(id));  // never keep a roommate who left
-  const joined = activeMembers().map(m => m.uid).filter(id => !lastActive.includes(id));
+  const joined = splitRule() === 'payer' ? [] : activeMembers().map(m => m.uid).filter(id => !lastActive.includes(id));
   const sel = keep.length || lastActive.length ? [...new Set([...keep, ...joined])] : null;
   fillPeople($('#fPeople'), $('#fPaidBy'), sel, $('#fPaidBy').value || (user && user.uid), weightsOf($('#fPeople')));
 }
@@ -523,7 +537,7 @@ async function saveBill(cat) {
   if (!data.participants.length) { err.textContent = 'Choose at least one person to split with.'; return; }
   const card = $(`.hh-bill[data-cat="${cat}"]`); const expected = Number(card.dataset.ver || 0);
   busy = true;
-  try { lastOwnWrite = Date.now(); await store.saveBill(hid, curMonth(), cat, data, expected); dirty[cat] = false; toast(LABELS[cat] + ' saved'); }
+  try { lastOwnWrite = Date.now(); await store.saveBill(hid, curMonth(), cat, data, expected); dirty[cat] = false; syncBillCard(cat); toast(LABELS[cat] + ' saved'); }
   catch (e) {
     err.textContent = errText(e);
     if (e && e.code === 'conflict') { dirty[cat] = false; fillCard(cat, billDoc(cat)); err.textContent = errText(e); }

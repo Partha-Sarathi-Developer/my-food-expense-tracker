@@ -86,7 +86,6 @@ const ck = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + na
   await o.selectOption('#hhSwitch', { label: 'Flat 4B' });
   ck('switching changes the household', await until(o, () => document.querySelector('#hhName2').textContent === 'Flat 4B'));
 
-  await o.screenshot({ path: 'phase3-owner.png' }); await a.screenshot({ path: 'phase3-member.png' });
   await browser.close();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

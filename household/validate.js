@@ -22,6 +22,17 @@ function checkPeople(paidBy, participants) {
   if (participants.some(p => typeof p !== 'string' || !p)) throw new ValidationError('Invalid participant list.');
 }
 
+import { CURRENCIES, LOCALES, SPLIT_RULES } from './split.js';
+
+// Household display choices (currency, locale, default split rule). Returns only the keys that were given.
+export function cleanChoices(p) {
+  const out = {};
+  if (p.currency !== undefined) { if (!CURRENCIES.includes(p.currency)) throw new ValidationError('Choose a supported currency.'); out.currency = p.currency; }
+  if (p.locale !== undefined) { if (!LOCALES.includes(p.locale)) throw new ValidationError('Choose a supported number format.'); out.locale = p.locale; }
+  if (p.defaultSplit !== undefined) { if (!SPLIT_RULES.includes(p.defaultSplit)) throw new ValidationError('Choose a supported default split.'); out.defaultSplit = p.defaultSplit; }
+  return out;
+}
+
 export const MAX_WEIGHT = 20;
 // Optional unequal split: whole-number weights 1..20 per participant. Returns undefined when everyone counts equally,
 // so a plain equal split never stores a weights field.
