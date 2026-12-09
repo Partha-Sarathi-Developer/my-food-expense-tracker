@@ -82,6 +82,7 @@
     if (!store[mKey][dateKey]) store[mKey][dateKey] = { afternoon: false, evening: false };
     store[mKey][dateKey][meal] = on;
     localStorage.setItem(KEY, JSON.stringify(store));
+    window.dispatchEvent(new CustomEvent('meal-saved', { detail: { date: dateKey } }));
     buildMonthOptions();
     render();                       // re-renders the monthly table, history and this view
   }

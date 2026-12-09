@@ -25,6 +25,9 @@ export async function createFirebaseStore(config) {
   // Offline cache shared by all tabs: edits made offline are queued and sent on reconnect.
   const db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
   const { doc, collection, query, where, onSnapshot, setDoc, getDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, Timestamp } = fs;
+  // Test-only hook: automated tests set window.__HH_EMULATOR__ to talk to the local Firebase emulators. Never set in production.
+  const emu = typeof window !== 'undefined' ? window.__HH_EMULATOR__ : null;
+  if (emu) { fs.connectFirestoreEmulator(db, emu.host, emu.firestorePort); authMod.connectAuthEmulator(auth, 'http://' + emu.host + ':' + emu.authPort, { disableWarnings: true }); }
 
   let user = null;
   const authListeners = new Set();
@@ -166,6 +169,23 @@ export async function createFirebaseStore(config) {
           tx.set(auditRef(hid), auditData('food.delete', id));
         });
       } catch (err) { throw mapError(err); }
+    },
+
+    // Personal meal ticks (private to the signed-in user): users/{uid}/meals/{YYYY-MM-DD}. One small document per day.
+    // Writes work offline (queued by the local cache) and a retry just overwrites the same day, so it cannot duplicate.
+    subscribeMeals(cb, onError) {
+      need();
+      return onSnapshot(collection(db, 'users', user.uid, 'meals'), { includeMetadataChanges: true }, s => {
+        const list = s.docs.map(d => { const x = d.data(); return { date: d.id, afternoon: x.afternoon === true, evening: x.evening === true }; });
+        cb(list, { pending: s.metadata.hasPendingWrites, fromCache: s.metadata.fromCache });
+      }, e => onError && onError(mapError(e)));
+    },
+    async saveMeal(dateKey, rec) {
+      need();
+      if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(dateKey)) throw new ValidationError('Invalid date.');
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'meals', dateKey), { date: dateKey, month: dateKey.slice(0, 7), afternoon: !!rec.afternoon, evening: !!rec.evening, updatedAt: serverTimestamp() });
+      } catch (e) { throw mapError(e); }
     },
 
     async saveBill(hid, month, category, data, expectedVersion) {

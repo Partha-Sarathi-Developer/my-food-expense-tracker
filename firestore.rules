@@ -49,6 +49,22 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['householdId'])
         && okText(request.resource.data.householdId, 64);
       allow delete: if false;
+
+      // Personal meal ticks: one document per day (document id = YYYY-MM-DD). Private to the owner, never deleted
+      // (unticking writes false), and shaped exactly so nothing else can be stored here.
+      match /meals/{day} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && day.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && request.resource.data.keys().hasOnly(['date', 'month', 'afternoon', 'evening', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['date', 'month', 'afternoon', 'evening', 'updatedAt'])
+          && request.resource.data.date == day
+          && request.resource.data.month == day[0:7]
+          && request.resource.data.afternoon is bool
+          && request.resource.data.evening is bool
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
     }
 
     match /households/{hid} {

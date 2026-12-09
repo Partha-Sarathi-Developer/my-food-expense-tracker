@@ -266,21 +266,49 @@ test('documents built by the app code are accepted by the rules', async () => {
   await assertSucceeds(b.commit());
 });
 
-test('food entries: what one member writes is stored exactly and read back by others, not by outsiders', async () => {
-  const path = ['households', H, 'foodEntries', 'persist1'];
-  await assertSucceeds(setDoc(doc(as('alice'), ...path), food({ amountPaise: 8000, note: 'Dinner' })));
-  const seen = await assertSucceeds(getDoc(doc(as('owner'), ...path)));            // another active member sees it
-  assert.equal(seen.exists(), true);
-  const d = seen.data();
-  assert.equal(d.amountPaise, 8000);
-  assert.equal(d.note, 'Dinner');
-  assert.equal(d.createdBy, 'alice');
-  assert.equal(d.version, 1);
-  assert.equal(d.deleted, false);
-  assert.ok(d.createdAt && d.updatedAt, 'server timestamps were stored');
-  await assertFails(getDoc(doc(as('carol'), ...path)));                             // outsider
-  await assertFails(getDoc(doc(as('bob'), ...path)));                               // removed member
-  await assertFails(getDoc(doc(as(null), ...path)));                                // signed out
-  const list = await assertSucceeds(getDocs(collection(as('alice'), 'households', H, 'foodEntries')));
-  assert.equal(list.docs.some(x => x.id === 'persist1'), true);                    // appears in the live-listener query path
+// ---- Personal meal ticks: users/{uid}/meals/{YYYY-MM-DD} -------------------------------------------------
+const meal = (day, o = {}) => ({ date: day, month: day.slice(0, 7), afternoon: true, evening: false, updatedAt: serverTimestamp(), ...o });
+const mealRef = (uid, day) => ['users', uid, 'meals', day];
+
+test('meals: a user can write, update (untick) and read their own day', async () => {
+  const db = as('alice');
+  await assertSucceeds(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09')));
+  await assertSucceeds(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { afternoon: false, evening: true })));
+  const s = await assertSucceeds(getDoc(doc(db, ...mealRef('alice', '2026-12-09'))));
+  assert.equal(s.data().afternoon, false);
+  assert.equal(s.data().evening, true);
+  assert.equal(s.data().month, '2026-12');
+  assert.ok(s.data().updatedAt, 'server timestamp stored');
+  const all = await assertSucceeds(getDocs(collection(db, 'users', 'alice', 'meals')));
+  assert.equal(all.size, 1);
+});
+
+test('meals: nobody else can read or write them, not even household members or the owner', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), ...mealRef('alice', '2026-12-09')), meal('2026-12-09')));
+  for (const who of ['owner', 'bob', 'carol', null]) {
+    await assertFails(getDoc(doc(as(who), ...mealRef('alice', '2026-12-09'))));
+    await assertFails(getDocs(collection(as(who), 'users', 'alice', 'meals')));
+    await assertFails(setDoc(doc(as(who), ...mealRef('alice', '2026-12-10')), meal('2026-12-10')));
+  }
+});
+
+test('meals: malformed documents are refused', async () => {
+  const db = as('alice');
+  await assertFails(setDoc(doc(db, ...mealRef('alice', 'not-a-date')), meal('2026-12-09')));          // bad id
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-13-01')), meal('2026-13-01')));          // month 13
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-32')), meal('2026-12-32')));          // day 32
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-10')));          // date != id
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { month: '2026-11' })));
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { afternoon: 'yes' })));
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { evening: 1 })));
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { note: 'extra field' })));
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09', { updatedAt: Timestamp.fromMillis(1) })));  // client clock
+  const { updatedAt, ...noStamp } = meal('2026-12-09');
+  await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), noStamp));                      // missing field
+});
+
+test('meals: a day can never be deleted (untick writes false instead)', async () => {
+  const db = as('alice');
+  await assertSucceeds(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09')));
+  await assertFails(deleteDoc(doc(db, ...mealRef('alice', '2026-12-09'))));
 });

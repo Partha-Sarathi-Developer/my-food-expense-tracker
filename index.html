@@ -92,6 +92,8 @@
   <div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
 </section>
 
+<div id="mealSync" class="status-badge" data-screen="food" data-state="off" style="margin:0 0 12px">Saved on this device. Sign in on the Household screen to keep your ticks in your account.</div>
+
 <section class="wk" id="weekView" data-screen="food" aria-label="Food expenses by day of the week"></section>
 
 <section class="tracker" data-screen="food">
@@ -409,6 +411,7 @@ function render() {
       store[currentMonthKey][dKey][meal] = e.target.checked;
 
       localStorage.setItem(KEY, JSON.stringify(store));
+      window.dispatchEvent(new CustomEvent('meal-saved', { detail: { date: dKey } })); // lets household/meals-sync.js copy the tick to your account
       buildMonthOptions(); // keep dropdown/history in sync with saved months
       render();
     };
@@ -450,6 +453,30 @@ function exportToExcel() {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+
+// Hooks used by household/meals-sync.js (sync of personal ticks to your account when signed in).
+const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+window.getLocalMeal = date => { const m = store[date.slice(0, 7)]; const r = m && typeof m === 'object' ? m[date] : null; return { date, afternoon: !!(r && r.afternoon), evening: !!(r && r.evening) }; };
+window.getLocalMeals = () => {
+  const out = [];
+  Object.keys(store).forEach(mk => { const m = store[mk]; if(!/^\d{4}-\d{2}$/.test(mk) || !m || typeof m !== 'object') return;
+    Object.keys(m).forEach(dk => { if(DAY_RE.test(dk) && m[dk] && (m[dk].afternoon || m[dk].evening)) out.push({ date: dk, afternoon: !!m[dk].afternoon, evening: !!m[dk].evening }); }); });
+  return out;
+};
+window.applyRemoteMeals = list => {
+  let changed = false;
+  (list || []).forEach(r => {
+    if(!r || !DAY_RE.test(r.date)) return;
+    const mk = r.date.slice(0, 7), a = r.afternoon === true, e = r.evening === true;
+    const cur = store[mk] && typeof store[mk] === 'object' ? store[mk][r.date] : null;
+    if(!cur && !a && !e) return;                     // never create empty records
+    if(cur && !!cur.afternoon === a && !!cur.evening === e) return;
+    if(!store[mk] || typeof store[mk] !== 'object') store[mk] = {};
+    store[mk][r.date] = { afternoon: a, evening: e };
+    changed = true;
+  });
+  if(changed) { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(err) {} buildMonthOptions(); render(); }
+};
 
 downloadExcel.onclick = exportToExcel;
 render();

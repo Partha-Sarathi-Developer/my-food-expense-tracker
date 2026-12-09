@@ -1,6 +1,7 @@
 // Household (roommates) UI. Food is shown separately from Home Bills (rent, water, electricity, ACT Fibre).
 // All money is integer paise; all splitting goes through split.js. Remote changes are pushed in by the store.
 import { createStore } from './store.js';
+import { startMealSync } from './meals-sync.js';
 import { CATEGORIES, DEFAULTS, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
 
 const root = document.getElementById('household');
@@ -482,5 +483,6 @@ async function afterAuth() {
   const m = location.search.match(/[?&]join=([A-Za-z0-9_-]+)\.([A-Za-z0-9]+)/);
   if (m) { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ hid: m[1], code: m[2] })); history.replaceState(null, '', location.pathname); }
   store.onAuthChange(u => { user = u; afterAuth(); });
+  startMealSync(store);
   new MutationObserver(() => { if (hid && subMonth !== curMonth()) { startSubscription(); } }).observe(document.getElementById('monthTitle'), { childList: true, characterData: true, subtree: true });
 })();

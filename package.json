@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/split.test.js",
+    "test:meals": "firebase emulators:exec --only auth,firestore --project roomate-expenses-3f5b4 \"node tests/e2e-meals-sync.cjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-household \"node --test tests/firestore-rules.test.js\""
   },
   "devDependencies": {
