@@ -7,20 +7,34 @@ export const DEFAULTS = { rentPaise: 700000, waterPaise: 30000, electricityRateP
 // Rupees (number or string such as "2,474.46") -> integer paise, or NaN when invalid.
 export function toPaise(value) {
   if (value === null || value === undefined) return NaN;
-  const s = String(value).replace(/[,\s₹]/g, '');
+  const s = String(value).replace(/[,\s₹$€£]/g, '');
   if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
   const [r, p = ''] = s.split('.');
   return Number(r) * 100 + Number((p + '00').slice(0, 2));
 }
 
-// Integer paise -> "₹1,234.50".
+// Household display settings. Money is always stored as integer minor units (paise); only the display changes.
+// Only two-decimal currencies and Latin-digit locales are offered, so amounts always read as 1,234.50.
+export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'];
+export const LOCALES = ['en-IN', 'en-US', 'en-GB', 'en-AU', 'en-CA', 'de-DE', 'fr-FR', 'es-ES'];
+export const SPLIT_RULES = ['everyone', 'payer'];   // default people ticked on a new entry: everyone, or just the payer
+
+let nf = null, cfg = { currency: 'INR', locale: 'en-IN' };
+export function setFormat({ currency, locale } = {}) {
+  cfg = { currency: CURRENCIES.includes(currency) ? currency : 'INR', locale: LOCALES.includes(locale) ? locale : 'en-IN' };
+  nf = new Intl.NumberFormat(cfg.locale, { style: 'currency', currency: cfg.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+setFormat();
+export function currencySymbol() {
+  const part = nf.formatToParts(0).find(x => x.type === 'currency');
+  return part ? part.value : cfg.currency;
+}
+
+// Integer paise -> "₹1,234.50" (symbol, grouping and decimal mark follow the household's currency and locale).
 export function fmt(paise) {
   const n = Number(paise) || 0;
-  const sign = n < 0 ? '-' : '';
   const abs = Math.abs(Math.round(n));
-  const rupees = Math.floor(abs / 100);
-  const p = String(abs % 100).padStart(2, '0');
-  return sign + '₹' + rupees.toLocaleString('en-IN') + '.' + p;
+  return (n < 0 ? '-' : '') + nf.format(abs / 100);
 }
 
 // Split totalPaise among memberIds in proportion to weights (default 1 each) using the

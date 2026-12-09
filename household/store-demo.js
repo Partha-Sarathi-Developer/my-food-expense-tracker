@@ -2,7 +2,7 @@
 // Each browser TAB acts as a separate signed-in person (identity is kept in sessionStorage), and the
 // "storage" event pushes changes to the other tabs, so you can try the whole flow with no setup.
 // It enforces the same membership and version rules as firestore.rules. It is NOT shared between devices.
-import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, isMonth } from './validate.js';
+import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, isMonth } from './validate.js';
 
 const DB_KEY = 'household_demo_db_v1';
 const USER_KEY = 'household_demo_user_v1';
@@ -74,7 +74,7 @@ export function createDemoStore() {
       need(); const hname = cleanName(name, 'Household name');
       const db = load(); const hid = 'h_' + rid(10);
       db.households[hid] = {
-        id: hid, name: hname, ownerUid: user.uid, schemaVersion: 2, settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre' },
+        id: hid, name: hname, ownerUid: user.uid, schemaVersion: 2, settings: { electricityRatePaise: 800, actCycleMonths: 3, internetProvider: 'ACT Fibre', currency: 'INR', locale: 'en-IN', defaultSplit: 'everyone' },
         members: { [user.uid]: { uid: user.uid, displayName: user.displayName, role: 'owner', status: 'active', joinedMonth: monthNow() } },
         invites: {}, food: {}, bills: {}, audit: [], locks: {},
       };
@@ -158,6 +158,7 @@ export function createDemoStore() {
       if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can change settings.');
       if (p.name !== undefined) h.name = cleanName(p.name, 'Household name');
       h.settings = h.settings || {};
+      Object.assign(h.settings, cleanChoices(p));
       if (p.internetProvider !== undefined) h.settings.internetProvider = cleanName(p.internetProvider, 'Internet provider').slice(0, 40);
       if (p.electricityRatePaise !== undefined) { if (!Number.isInteger(p.electricityRatePaise) || p.electricityRatePaise <= 0) throw new ValidationError('Enter a valid electricity rate.'); h.settings.electricityRatePaise = p.electricityRatePaise; }
       if (p.actCycleMonths !== undefined) { if (!Number.isInteger(p.actCycleMonths) || p.actCycleMonths < 1 || p.actCycleMonths > 12) throw new ValidationError('Billing cycle must be 1 to 12 months.'); h.settings.actCycleMonths = p.actCycleMonths; }
