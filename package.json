@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/split.test.js",
+    "test": "node --test tests/split.test.js tests/demo-store.test.js tests/phase3.test.js",
     "test:meals": "firebase emulators:exec --only auth,firestore --project roomate-expenses-3f5b4 \"node tests/e2e-meals-sync.cjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-household \"node --test tests/firestore-rules.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.65.2",
     "firebase": "^13.4.0",
     "firebase-tools": "^13.35.1"
   },

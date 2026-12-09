@@ -9,7 +9,7 @@ const { chromium } = require('playwright-core');
 
 const URL = 'http://localhost:8765/';
 const P = 'roomate-expenses-3f5b4';
-const FS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
+const FS = `http://127.0.0.1:8181/v1/projects/${P}/databases/(default)/documents`;
 const ADMIN = { Authorization: 'Bearer owner' };           // emulator-only admin bypass, for reading what was stored
 
 let pass = 0, fail = 0;
@@ -18,7 +18,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (e) { /* retry */ } await sleep(250); } return false; }
 
 async function clearEmulators() {
-  await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${P}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://127.0.0.1:8181/emulator/v1/projects/${P}/databases/(default)/documents`, { method: 'DELETE' });
   await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${P}/accounts`, { method: 'DELETE' });
 }
 async function storedMeals(uid) {
@@ -53,7 +53,7 @@ async function signIn(p, email, name) {
   else { await pop.click('text=Add new account'); await pop.fill('#email-input', email); await pop.fill('#display-name-input', name); await pop.click('#sign-in'); }
   await p.click('a[href="#food"]');
 }
-const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', firestorePort: 8080, authPort: 9099 }; };
+const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', firestorePort: 8181, authPort: 9099 }; };
 
 (async () => {
   await clearEmulators();

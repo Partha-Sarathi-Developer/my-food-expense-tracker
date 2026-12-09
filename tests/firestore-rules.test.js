@@ -3,7 +3,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const RULES = fs.readFileSync(process.env.RULES_FILE || new URL('../firestore.rules', import.meta.url), 'utf8');
 let env;
@@ -11,7 +11,7 @@ const H = 'h1';
 const hourFromNow = h => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
 
 before(async () => {
-  env = await initializeTestEnvironment({ projectId: 'demo-household', firestore: { rules: RULES, host: '127.0.0.1', port: 8080 } });
+  env = await initializeTestEnvironment({ projectId: 'demo-household', firestore: { rules: RULES, host: '127.0.0.1', port: 8181 } });
 });
 after(async () => { await env.cleanup(); });
 
@@ -34,9 +34,9 @@ beforeEach(async () => {
 });
 
 const as = uid => (uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore());
-const food = (o = {}) => ({ date: '2026-12-08', month: '2026-12', amountPaise: 10000, paidBy: 'alice', participants: ['alice', 'owner'], note: 'Groceries', version: 1, deleted: false, createdBy: 'alice', createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...o });
+const food = (o = {}) => ({ householdId: H, date: '2026-12-08', month: '2026-12', amountPaise: 10000, paidBy: 'alice', participants: ['alice', 'owner'], note: 'Groceries', version: 1, deleted: false, createdBy: 'alice', createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...o });
 const bill = (cat, o = {}) => {
-  const base = { category: cat, month: '2026-12', paidBy: 'alice', participants: ['alice', 'owner'], version: 1, updatedBy: 'alice', updatedAt: serverTimestamp() };
+  const base = { householdId: H, category: cat, month: '2026-12', paidBy: 'alice', participants: ['alice', 'owner'], version: 1, updatedBy: 'alice', updatedAt: serverTimestamp() };
   const by = { rent: { totalPaise: 700000 }, water: { totalPaise: 30000 }, electricity: { totalPaise: 120000, prevReading: 100, currReading: 250, ratePaise: 800 }, act: { quarterPaise: 247446, cycleMonths: 3 } };
   return { ...base, ...by[cat], ...o };
 };
@@ -221,7 +221,8 @@ test('user pointer docs are private', async () => {
   await assertFails(getDoc(doc(as('owner'), 'users', 'alice')));
   await assertFails(setDoc(doc(as('owner'), 'users', 'alice'), { householdId: 'h2' }));
   await assertFails(setDoc(doc(as('alice'), 'users', 'alice'), { householdId: H, extra: 1 }));
-  await assertFails(deleteDoc(doc(as('alice'), 'users', 'alice')));
+  await assertFails(deleteDoc(doc(as('owner'), 'users', 'alice')));     // never someone else's
+  await assertSucceeds(deleteDoc(doc(as('alice'), 'users', 'alice')));  // your own: part of "delete my account"
 });
 
 test('households: only the owner edits settings; nobody deletes', async () => {
@@ -238,7 +239,7 @@ test('documents built by the app code are accepted by the rules', async () => {
   const db = as('alice'); const stamp = () => ({ createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   // food add (store-firebase addFood)
   const f = cleanFood({ date: '2026-12-08', amountPaise: 8550, paidBy: 'alice', participants: ['alice', 'owner'], note: 'Dinner' });
-  await assertSucceeds(setDoc(doc(db, 'households', H, 'foodEntries', 'app1'), { ...f, version: 1, deleted: false, createdBy: 'alice', ...stamp() }));
+  await assertSucceeds(setDoc(doc(db, 'households', H, 'foodEntries', 'app1'), { ...f, householdId: H, version: 1, deleted: false, createdBy: 'alice', ...stamp() }));
   // food update/soft delete write the stored doc back with version + 1 (store-firebase updateFood/deleteFood)
   const snap = (await getDoc(doc(db, 'households', H, 'foodEntries', 'app1'))).data();
   const f2 = cleanFood({ ...snap, amountPaise: 9000 });
@@ -254,7 +255,7 @@ test('documents built by the app code are accepted by the rules', async () => {
   };
   for (const cat of Object.keys(inputs)) {
     const clean = cleanBill(cat, inputs[cat]);
-    await assertSucceeds(setDoc(doc(db, 'households', H, 'months', '2026-12', 'bills', cat), { category: cat, month: '2026-12', ...clean, version: 1, updatedBy: 'alice', updatedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(doc(db, 'households', H, 'months', '2026-12', 'bills', cat), { householdId: H, category: cat, month: '2026-12', ...clean, version: 1, updatedBy: 'alice', updatedAt: serverTimestamp() }));
   }
   // member join shape (store-firebase joinHousehold) and owner bootstrap shape (createHousehold)
   await assertSucceeds(joinBatch(as('carol'), 'carol', 'goodcode', {}, { joinedAt: serverTimestamp() }));
@@ -307,8 +308,274 @@ test('meals: malformed documents are refused', async () => {
   await assertFails(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), noStamp));                      // missing field
 });
 
-test('meals: a day can never be deleted (untick writes false instead)', async () => {
+test('meals: only their owner can delete a day (delete my account); nobody else, ever', async () => {
   const db = as('alice');
   await assertSucceeds(setDoc(doc(db, ...mealRef('alice', '2026-12-09')), meal('2026-12-09')));
-  await assertFails(deleteDoc(doc(db, ...mealRef('alice', '2026-12-09'))));
+  await assertFails(deleteDoc(doc(as('owner'), ...mealRef('alice', '2026-12-09'))));
+  await assertFails(deleteDoc(doc(as(null), ...mealRef('alice', '2026-12-09'))));
+  await assertSucceeds(deleteDoc(doc(db, ...mealRef('alice', '2026-12-09'))));
+});
+
+// ---- Phase 1: tenant isolation, roles, invites bound to a household, schema upgrade ----
+
+test('tenant isolation: a member of one household cannot touch another household in any way', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'households', 'h2', 'foodEntries', 'z1'), food({ householdId: 'h2', paidBy: 'zed', participants: ['zed'], createdBy: 'zed' }));
+    await setDoc(doc(db, 'households', 'h2', 'months', '2026-12', 'bills', 'rent'), bill('rent', { householdId: 'h2', paidBy: 'zed', participants: ['zed'], updatedBy: 'zed', updatedAt: Timestamp.now() }));
+    await setDoc(doc(db, 'households', 'h2', 'audit', 'a1'), { actor: 'zed', action: 'x', detail: '', at: Timestamp.now() });
+  });
+  const a = as('alice');
+  await assertFails(getDoc(doc(a, 'households', 'h2', 'foodEntries', 'z1')));
+  await assertFails(getDocs(collection(a, 'households', 'h2', 'foodEntries')));
+  await assertFails(getDoc(doc(a, 'households', 'h2', 'months', '2026-12', 'bills', 'rent')));
+  await assertFails(getDocs(collection(a, 'households', 'h2', 'members')));
+  await assertFails(getDoc(doc(a, 'households', 'h2', 'audit', 'a1')));
+  await assertFails(setDoc(doc(a, 'households', 'h2', 'foodEntries', 'evil'), food({ householdId: 'h2' })));
+  await assertFails(setDoc(doc(a, 'households', 'h2', 'months', '2026-12', 'bills', 'water'), bill('water', { householdId: 'h2' })));
+  await assertFails(updateDoc(doc(a, 'households', 'h2', 'foodEntries', 'z1'), { amountPaise: 1 }));
+  await assertFails(updateDoc(doc(a, 'households', 'h2'), { name: 'Hijacked' }));
+  await assertFails(setDoc(doc(a, 'households', 'h2', 'invites', 'mine'), { createdBy: 'alice', createdAt: serverTimestamp(), expiresAt: hourFromNow(24), used: false }));
+  // the owner of one household has no power in another either
+  await assertFails(getDoc(doc(as('owner'), 'households', 'h2')));
+  await assertFails(updateDoc(doc(as('owner'), 'households', 'h2', 'members', 'zed'), { status: 'removed', removedAt: serverTimestamp() }));
+});
+
+test('tenant isolation: a document must name the household it is stored in', async () => {
+  const a = as('alice');
+  await assertFails(setDoc(doc(a, 'households', H, 'foodEntries', 'wrong1'), food({ householdId: 'h2' })));
+  const noId = food(); delete noId.householdId;
+  await assertFails(setDoc(doc(a, 'households', H, 'foodEntries', 'wrong2'), noId));
+  await assertFails(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { householdId: 'h2' })));
+  const noBill = bill('rent'); delete noBill.householdId;
+  await assertFails(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'rent'), noBill));
+  await assertSucceeds(setDoc(doc(a, 'households', H, 'foodEntries', 'right'), food()));
+});
+
+test('roles: members cannot change roles, settings or other members; the owner cannot be demoted or removed', async () => {
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'members', 'alice'), { role: 'owner' }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'members', 'owner'), { role: 'member' }));
+  await assertFails(updateDoc(doc(as('owner'), 'households', H, 'members', 'owner'), { role: 'member' }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H), { name: 'Mine now' }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'members', 'alice'), { status: 'active', displayName: 'Boss' }));
+  await assertFails(getDocs(collection(as('alice'), 'households', H, 'audit')));
+});
+
+test('former members: no read, no write, no invite listing', async () => {
+  const b = as('bob');
+  await assertFails(getDocs(collection(b, 'households', H, 'members')));
+  await assertFails(getDocs(collection(b, 'households', H, 'foodEntries')));
+  await assertFails(setDoc(doc(b, 'households', H, 'foodEntries', 'late'), food({ createdBy: 'bob', paidBy: 'bob', participants: ['bob'] })));
+  await assertFails(setDoc(doc(b, 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { updatedBy: 'bob', paidBy: 'bob', participants: ['bob'] })));
+  await assertFails(getDocs(collection(b, 'households', H, 'invites')));
+});
+
+test('removal takes effect at once: a removed member loses read and write immediately', async () => {
+  await assertSucceeds(getDocs(collection(as('alice'), 'households', H, 'foodEntries')));
+  await assertSucceeds(updateDoc(doc(as('owner'), 'households', H, 'members', 'alice'), { status: 'removed', removedAt: serverTimestamp() }));
+  await assertFails(getDocs(collection(as('alice'), 'households', H, 'foodEntries')));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'after'), food()));
+});
+
+test('invites: bound to their household, short-lived, guess-resistant, never usable twice', async () => {
+  const mk = (o = {}) => ({ householdId: H, createdBy: 'owner', createdAt: serverTimestamp(), expiresAt: hourFromNow(48), used: false, ...o });
+  await assertSucceeds(setDoc(doc(as('owner'), 'households', H, 'invites', 'bound1'), mk()));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'invites', 'bound2'), mk({ householdId: 'h2' })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'invites', 'bound3'), mk({ expiresAt: hourFromNow(24 * 5) })));
+  // an invite for household h2 cannot be used to join h1 (it is not found under h1)
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'households', 'h2', 'invites', 'h2code'), { householdId: 'h2', createdBy: 'zed', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false });
+  });
+  await assertFails(joinBatch(as('eve'), 'eve', 'h2code'));
+  // an invite that claims another household is refused even if it sits under this one
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'households', H, 'invites', 'stray'), { householdId: 'h2', createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false });
+  });
+  await assertFails(joinBatch(as('eve'), 'eve', 'stray'));
+  // codes cannot be enumerated: only a direct get of a known code is allowed, and never by a signed-out user
+  await assertFails(getDocs(collection(as('eve'), 'households', H, 'invites')));
+  await assertFails(getDoc(doc(as(null), 'households', H, 'invites', 'goodcode')));
+  // a used invite stays used
+  await assertSucceeds(joinBatch(as('carol'), 'carol', 'goodcode'));
+  await assertFails(updateDoc(doc(as('carol'), 'households', H, 'invites', 'goodcode'), { used: false }));
+});
+
+test('users: one person may belong to several households, but only a well-formed list', async () => {
+  const db = as('alice');
+  await assertSucceeds(setDoc(doc(db, 'users', 'alice'), { householdId: 'h2', householdIds: [H, 'h2'] }));
+  await assertFails(setDoc(doc(db, 'users', 'alice'), { householdId: 'h3', householdIds: [H, 'h2'] }));   // active must be in the list
+  await assertFails(setDoc(doc(db, 'users', 'alice'), { householdId: H, householdIds: 'nope' }));
+  await assertFails(setDoc(doc(db, 'users', 'alice'), { householdId: H, householdIds: Array.from({ length: 21 }, (_, i) => 'h' + i).concat([H]) }));
+  await assertFails(setDoc(doc(as('owner'), 'users', 'alice'), { householdId: H, householdIds: [H] }));      // never someone else's
+});
+
+test('schema upgrade: the owner may add only householdId to an old document; others may not', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore(); const old = food(); delete old.householdId;
+    await setDoc(doc(db, 'households', H, 'foodEntries', 'oldfood'), old);
+    const ob = bill('rent'); delete ob.householdId;
+    await setDoc(doc(db, 'households', H, 'months', '2026-12', 'bills', 'rent'), ob);
+  });
+  const fRef = u => doc(as(u), 'households', H, 'foodEntries', 'oldfood');
+  const bRef = u => doc(as(u), 'households', H, 'months', '2026-12', 'bills', 'rent');
+  await assertFails(updateDoc(fRef('alice'), { householdId: H }));                                // members cannot
+  await assertFails(updateDoc(fRef('owner'), { householdId: 'h2' }));                             // wrong household
+  await assertFails(updateDoc(fRef('owner'), { householdId: H, amountPaise: 1 }));                // only that one field
+  await assertSucceeds(updateDoc(fRef('owner'), { householdId: H }));
+  await assertSucceeds(updateDoc(bRef('owner'), { householdId: H }));
+  await assertSucceeds(getDoc(fRef('alice')));
+  // the schema version can go up but never back down
+  await assertSucceeds(updateDoc(doc(as('owner'), 'households', H), { schemaVersion: 2 }));
+  await assertFails(updateDoc(doc(as('owner'), 'households', H), { schemaVersion: 1 }));
+});
+
+test('privacy: personal meal ticks stay unreadable even to the household owner and to a removed member', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice', 'meals', '2026-12-08'), { date: '2026-12-08', month: '2026-12', afternoon: true, evening: false, updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(as('owner'), 'users', 'alice', 'meals', '2026-12-08')));
+  await assertFails(getDocs(collection(as('owner'), 'users', 'alice', 'meals')));
+  await assertFails(getDoc(doc(as('bob'), 'users', 'alice', 'meals', '2026-12-08')));
+});
+
+// ---- Phase 2: ownership transfer, leaving, delete my account, removal keeps names ----
+
+const transfer = (db, to, o = {}) => {
+  const b = writeBatch(db);
+  b.update(doc(db, 'households', H), { ownerUid: to, ...(o.hh || {}) });
+  b.update(doc(db, 'households', H, 'members', to), { role: 'owner', ...(o.newOwner || {}) });
+  b.update(doc(db, 'households', H, 'members', 'owner'), { role: o.oldRole || 'member' });
+  return b.commit();
+};
+
+test('ownership transfer: the owner hands over to an active member, both roles flip together', async () => {
+  await assertSucceeds(transfer(as('owner'), 'alice'));
+  const hh = (await getDoc(doc(as('alice'), 'households', H))).data();
+  assert.equal(hh.ownerUid, 'alice');
+  assert.equal((await getDoc(doc(as('alice'), 'households', H, 'members', 'alice'))).data().role, 'owner');
+  assert.equal((await getDoc(doc(as('alice'), 'households', H, 'members', 'owner'))).data().role, 'member');
+  // the new owner now has owner powers, the old owner does not
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'invites', 'afterswap'), { householdId: H, createdBy: 'alice', createdAt: serverTimestamp(), expiresAt: hourFromNow(24), used: false }));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'invites', 'oldowner'), { householdId: H, createdBy: 'owner', createdAt: serverTimestamp(), expiresAt: hourFromNow(24), used: false }));
+});
+
+test('ownership transfer: cannot be faked, half-done or aimed at the wrong person', async () => {
+  // not the owner
+  const a = as('alice'); const b1 = writeBatch(a);
+  b1.update(doc(a, 'households', H), { ownerUid: 'alice' });
+  b1.update(doc(a, 'households', H, 'members', 'alice'), { role: 'owner' });
+  await assertFails(b1.commit());
+  // to a removed member, to a stranger
+  await assertFails(transfer(as('owner'), 'bob'));
+  await assertFails(transfer(as('owner'), 'nobody'));
+  // owner stays owner in the member doc (two owners) or household changed without the role flip (zero owners)
+  await assertFails(transfer(as('owner'), 'alice', { oldRole: 'owner' }));
+  const o = as('owner'); const half = writeBatch(o);
+  half.update(doc(o, 'households', H), { ownerUid: 'alice' });
+  await assertFails(half.commit());
+  const roles = writeBatch(o);
+  roles.update(doc(o, 'households', H, 'members', 'alice'), { role: 'owner' });
+  roles.update(doc(o, 'households', H, 'members', 'owner'), { role: 'member' });
+  await assertFails(roles.commit());                                   // roles flipped but ownerUid not
+  // extra fields cannot ride along
+  await assertFails(transfer(as('owner'), 'alice', { hh: { name: 'Hijacked' } }));
+  await assertFails(transfer(as('owner'), 'alice', { newOwner: { displayName: 'Boss' } }));
+});
+
+test('leaving: a member can leave; the owner cannot leave without handing over', async () => {
+  await assertSucceeds(updateDoc(doc(as('alice'), 'households', H, 'members', 'alice'), { status: 'removed', removedAt: serverTimestamp() }));
+  await assertFails(getDocs(collection(as('alice'), 'households', H, 'foodEntries')));        // access gone at once
+  await assertFails(updateDoc(doc(as('owner'), 'households', H, 'members', 'owner'), { status: 'removed', removedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'members', 'alice'), { status: 'removed', role: 'owner' }));  // no extras
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'members', 'owner'), { status: 'removed', removedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('carol'), 'households', H, 'members', 'alice'), { status: 'removed', removedAt: serverTimestamp() }));
+});
+
+test('removal keeps names: removed people stay listed for old expenses and cannot touch anything', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'keep1'), food()));
+  await assertSucceeds(updateDoc(doc(as('owner'), 'households', H, 'members', 'alice'), { status: 'removed', removedAt: serverTimestamp() }));
+  const m = (await getDoc(doc(as('owner'), 'households', H, 'members', 'alice'))).data();
+  assert.equal(m.displayName, 'Alice');                                 // name kept
+  const f = (await getDoc(doc(as('owner'), 'households', H, 'foodEntries', 'keep1'))).data();
+  assert.equal(f.paidBy, 'alice');                                      // old expense still names her
+  await assertFails(getDoc(doc(as('alice'), 'households', H, 'foodEntries', 'keep1')));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H, 'foodEntries', 'keep1'), { amountPaise: 5, version: 2, updatedAt: serverTimestamp() }));
+});
+
+test('delete my account: own meals and pointer can go, other people and households cannot', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), ...mealRef('alice', '2026-12-10')), meal('2026-12-10')));
+  await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'), { householdId: H }));
+  await assertSucceeds(deleteDoc(doc(as('alice'), ...mealRef('alice', '2026-12-10'))));
+  await assertSucceeds(deleteDoc(doc(as('alice'), 'users', 'alice')));
+  await assertFails(deleteDoc(doc(as('alice'), 'households', H)));
+  await assertFails(deleteDoc(doc(as('alice'), 'households', H, 'members', 'alice')));
+  await assertFails(deleteDoc(doc(as('alice'), 'households', H, 'foodEntries', 'x')));
+});
+
+test('export my data: a member can read exactly what the export needs, and not other households', async () => {
+  const a = as('alice');
+  await assertSucceeds(setDoc(doc(a, 'households', H, 'foodEntries', 'mine1'), food()));
+  await assertSucceeds(getDoc(doc(a, 'households', H, 'members', 'alice')));
+  await assertSucceeds(getDocs(query(collection(a, 'households', H, 'foodEntries'), where('createdBy', '==', 'alice'))));
+  await assertSucceeds(getDocs(collection(a, 'users', 'alice', 'meals')));
+  await assertFails(getDocs(query(collection(a, 'households', 'h2', 'foodEntries'), where('createdBy', '==', 'alice'))));
+  await assertFails(getDocs(collection(as('owner'), 'users', 'alice', 'meals')));
+});
+
+// ---- Phase 3: month lock, unequal split weights, household settings ----
+
+const lockDoc = (o = {}) => ({ householdId: H, locked: true, lockedBy: 'owner', lockedAt: serverTimestamp(), ...o });
+
+test('month lock: only the owner locks; everyone in the household can see it', async () => {
+  await assertSucceeds(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc()));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'months', '2026-11'), lockDoc({ lockedBy: 'alice' })));
+  await assertFails(setDoc(doc(as('owner'), 'households', 'h2', 'months', '2026-12'), lockDoc({ householdId: 'h2' })));   // not their household
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc({ householdId: 'h2' })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc({ lockedBy: 'alice' })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc({ extra: 1 })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'months', 'december'), lockDoc()));
+  await assertSucceeds(getDoc(doc(as('alice'), 'households', H, 'months', '2026-12')));
+  await assertFails(getDoc(doc(as('carol'), 'households', H, 'months', '2026-12')));
+  await assertFails(deleteDoc(doc(as('owner'), 'households', H, 'months', '2026-12')));
+});
+
+test('month lock: a locked month takes no new, changed or deleted food entries or bills', async () => {
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'before'), food()));
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent')));
+  await assertSucceeds(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc()));
+  // new entries and bills in the locked month
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'late'), food()));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'foodEntries', 'late2'), food({ createdBy: 'owner' })));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'months', '2026-12', 'bills', 'water'), bill('water')));
+  // changes and soft deletes
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'before'), food({ amountPaise: 99, version: 2 })));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'before'), food({ deleted: true, version: 2 })));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { version: 2, totalPaise: 1 })));
+  // moving an entry OUT of the locked month is also refused
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'before'), food({ date: '2026-11-30', month: '2026-11', version: 2 })));
+  // other months stay open
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'nov'), food({ date: '2026-11-20', month: '2026-11' })));
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'months', '2026-11', 'bills', 'rent'), bill('rent', { month: '2026-11' })));
+  // unlocking reopens the month
+  await assertSucceeds(setDoc(doc(as('owner'), 'households', H, 'months', '2026-12'), lockDoc({ locked: false })));
+  await assertSucceeds(setDoc(doc(as('alice'), 'households', H, 'foodEntries', 'after'), food()));
+});
+
+test('weights: optional, only for the people in the split, size-limited', async () => {
+  const a = as('alice');
+  await assertSucceeds(setDoc(doc(a, 'households', H, 'foodEntries', 'w1'), food({ weights: { alice: 2, owner: 1 } })));
+  await assertFails(setDoc(doc(a, 'households', H, 'foodEntries', 'w2'), food({ weights: { alice: 2, stranger: 3 } })));    // not in the split
+  await assertFails(setDoc(doc(a, 'households', H, 'foodEntries', 'w3'), food({ weights: 'heavy' })));
+  await assertFails(setDoc(doc(a, 'households', H, 'foodEntries', 'w4'), food({ weights: [1, 2] })));
+  await assertSucceeds(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { weights: { alice: 3, owner: 1 } })));
+  await assertFails(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'water'), bill('water', { weights: { zed: 5 } })));
+});
+
+test('settings: owner only; name must be sane; provider label is short text', async () => {
+  const o = as('owner');
+  await assertSucceeds(updateDoc(doc(o, 'households', H), { name: 'Flat 4B', 'settings.internetProvider': 'Airtel Xstream', 'settings.electricityRatePaise': 850, 'settings.actCycleMonths': 1 }));
+  await assertFails(updateDoc(doc(as('alice'), 'households', H), { 'settings.internetProvider': 'Mine' }));
+  await assertFails(updateDoc(doc(o, 'households', H), { name: '' }));
+  await assertFails(updateDoc(doc(o, 'households', H), { name: 'x'.repeat(61) }));
+  await assertFails(updateDoc(doc(o, 'households', H), { 'settings.internetProvider': '' }));
+  await assertFails(updateDoc(doc(o, 'households', H), { 'settings.internetProvider': 'y'.repeat(41) }));
+  await assertFails(updateDoc(doc(o, 'households', H), { 'settings.internetProvider': 42 }));
 });

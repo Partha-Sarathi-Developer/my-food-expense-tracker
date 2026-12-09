@@ -22,6 +22,21 @@ function checkPeople(paidBy, participants) {
   if (participants.some(p => typeof p !== 'string' || !p)) throw new ValidationError('Invalid participant list.');
 }
 
+export const MAX_WEIGHT = 20;
+// Optional unequal split: whole-number weights 1..20 per participant. Returns undefined when everyone counts equally,
+// so a plain equal split never stores a weights field.
+export function cleanWeights(w, participants) {
+  if (w === undefined || w === null) return undefined;
+  if (typeof w !== 'object' || Array.isArray(w)) throw new ValidationError('Invalid share weights.');
+  const out = {}; let uneven = false;
+  for (const id of participants) {
+    const v = w[id] === undefined ? 1 : w[id];
+    if (!Number.isInteger(v) || v < 1 || v > MAX_WEIGHT) throw new ValidationError('Share weights must be whole numbers from 1 to ' + MAX_WEIGHT + '.');
+    out[id] = v; if (v !== 1) uneven = true;
+  }
+  return uneven ? out : undefined;
+}
+
 // Returns the cleaned food entry (only known fields) or throws ValidationError.
 export function cleanFood(e) {
   if (!e || typeof e !== 'object') throw new ValidationError('Missing food entry.');
@@ -29,7 +44,9 @@ export function cleanFood(e) {
   if (!Number.isInteger(e.amountPaise) || e.amountPaise <= 0 || e.amountPaise > MAX_PAISE) throw new ValidationError('Enter an amount greater than zero.');
   checkPeople(e.paidBy, e.participants);
   const note = typeof e.note === 'string' ? e.note.trim().slice(0, 120) : '';
-  return { date: e.date, month: e.date.slice(0, 7), amountPaise: e.amountPaise, paidBy: e.paidBy, participants: [...new Set(e.participants)], note };
+  const participants = [...new Set(e.participants)];
+  const weights = cleanWeights(e.weights, participants);
+  return { date: e.date, month: e.date.slice(0, 7), amountPaise: e.amountPaise, paidBy: e.paidBy, participants, note, ...(weights ? { weights } : {}) };
 }
 
 // Returns the cleaned bill (only the fields its category uses) or throws ValidationError.
@@ -38,6 +55,7 @@ export function cleanBill(category, d) {
   if (!d || typeof d !== 'object') throw new ValidationError('Missing bill data.');
   checkPeople(d.paidBy, d.participants);
   const out = { paidBy: d.paidBy, participants: [...new Set(d.participants)] };
+  const weights = cleanWeights(d.weights, out.participants); if (weights) out.weights = weights;
   if (category === 'act') {
     if (!isPaise(d.quarterPaise) || d.quarterPaise === 0) throw new ValidationError('Enter the ACT Fibre amount.');
     const c = d.cycleMonths === undefined ? 3 : d.cycleMonths;
