@@ -411,9 +411,17 @@ function paintAccessPanel() {
   const body = $('#hhAccessBody');
   if (!tenants.length) { body.innerHTML = '<p class="hh-note">No roommates yet. Use Add roommate above; you choose what they can access before sending the link.</p>'; return; }
   const label = { off: 'Hidden', view: 'View only', edit: 'Can edit' };
-  body.innerHTML = tenants.map(m => { const cur = normalizeModules(m.modules);
+  const bulk = `<div class="hh-card" style="margin:8px 0"><label for="hhFoodAll"><strong>Food menu for all roommates</strong></label>
+    <select id="hhFoodAll"><option value="off">Hidden (recommended)</option><option value="view">View only</option><option value="edit">Can edit</option></select>
+    <button class="hh-btn small" id="hhFoodAllBtn" type="button">Apply to all</button></div>`;
+  body.innerHTML = bulk + tenants.map(m => { const cur = normalizeModules(m.modules);
     return `<fieldset class="hh-access" data-uid="${esc(m.uid)}"><legend>${esc(m.displayName)}</legend>${MODULES.map(k =>
       `<label class="hh-acc-row"><span>${MODULE_LABELS[k]}</span><select data-mod="${k}" aria-label="${esc(MODULE_LABELS[k])} access for ${esc(m.displayName)}">${['off', 'view', 'edit'].map(l => `<option value="${l}" ${cur[k] === l ? 'selected' : ''}>${label[l]}</option>`).join('')}</select></label>`).join('')}</fieldset>`; }).join('');
+  $('#hhFoodAllBtn').onclick = async () => {
+    const lv = $('#hhFoodAll').value; const err = $('#hhAccessErr'); err.textContent = '';
+    try { for (const m of tenants) await store.setMemberModules(hid, m.uid, { ...normalizeModules(m.modules), food: lv }); toast('Food menu set to ' + ({ off: 'hidden', view: 'view only', edit: 'can edit' }[lv]) + ' for all roommates'); }
+    catch (e) { err.textContent = errText(e); }
+  };
   $$('#hhAccessBody fieldset').forEach(fs => $$('select', fs).forEach(sel => { sel.onchange = async () => {
     const next = {}; $$('select', fs).forEach(x => { next[x.dataset.mod] = x.value; });
     try { await store.setMemberModules(hid, fs.dataset.uid, next); $('#hhAccessErr').textContent = ''; toast('Access updated for ' + nameOf(fs.dataset.uid)); }
@@ -439,10 +447,15 @@ function paintMembers() {
   const area = $('#hhInviteArea');
   if (iAmOwner() && !area.dataset.ready) {
     area.dataset.ready = '1';
-    area.innerHTML = `<div class="hh-field" style="margin-top:10px"><label for="hhInvitePreset">New roommate can access</label><select id="hhInvitePreset"><option value="bills-only">Home bills only (your food stays private)</option><option value="view-only">View home bills only</option><option value="everything">Everything, including food</option></select></div><button class="hh-btn small" id="hhAddRoommate" type="button">Add roommate</button><div id="hhInviteOut"></div>`;
+    area.innerHTML = `<div class="hh-field" style="margin-top:10px"><label for="hhInvitePreset">New roommate can access</label><select id="hhInvitePreset"><option value="bills-only">Home bills only (your food stays private)</option><option value="view-only">View home bills only</option><option value="everything">Everything, including food</option></select></div>
+      <label class="hh-check" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="hhInviteFood"> Show my Food menu to this roommate <span class="hh-note">(off = Food is hidden from them)</span></label>
+      <button class="hh-btn small" id="hhAddRoommate" type="button">Add roommate</button><div id="hhInviteOut"></div>`;
+    $('#hhInvitePreset').onchange = () => { $('#hhInviteFood').checked = PRESETS[$('#hhInvitePreset').value].food !== 'off'; };
     $('#hhAddRoommate').onclick = async () => {
       try {
-        const code = await store.createInvite(hid, PRESETS[$('#hhInvitePreset').value] || PRESETS['bills-only']);
+        const base = PRESETS[$('#hhInvitePreset').value] || PRESETS['bills-only'];
+        const food = $('#hhInviteFood').checked ? (base.food === 'off' ? 'view' : base.food) : 'off';
+        const code = await store.createInvite(hid, { ...base, food });
         const link = location.origin + location.pathname + '?join=' + hid + '.' + code;
         $('#hhInviteOut').innerHTML = `<div class="hh-invite"><input id="hhInviteLink" readonly value="${esc(link)}" aria-label="Invite link"><button class="hh-btn small" id="hhCopy" type="button">Copy</button></div><p class="hh-note">Single-use link, valid for 48 hours. Send it only to the person you are inviting.</p>`;
         $('#hhCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Invite link copied'); } catch (e) { $('#hhInviteLink').select(); toast('Press Ctrl+C to copy'); } };

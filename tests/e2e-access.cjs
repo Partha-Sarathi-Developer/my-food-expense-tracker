@@ -105,6 +105,15 @@ async function setAccess(owner, who, mod, level) {
   ck('tenant calling the store to grant themselves access is refused', /owner/i.test(err), err);
   ck('Ravi still has no food edit after the attempt', await R.locator('#foodForm').isHidden());
 
+  console.log('== one control for the Food menu of all roommates');
+  await O.click('a.menu-link[href="#household"]');
+  if (!(await O.locator('#hhFoodAll').isVisible())) await O.click('#hhAccess summary');
+  await O.selectOption('#hhFoodAll', 'view'); await O.click('#hhFoodAllBtn');
+  ck('Food menu for all roommates: Mia gets it live', await until(M, () => document.querySelector('a.menu-link[href="#food"]').offsetParent !== null));
+  await O.selectOption('#hhFoodAll', 'off'); await O.click('#hhFoodAllBtn');
+  ck('Food menu for all roommates: hidden again live', await until(M, () => document.querySelector('a.menu-link[href="#food"]').offsetParent === null));
+  ck('invite: Food checkbox is off by default', !(await O.locator('#hhInviteFood').isChecked()));
+
   console.log('== sessions: signing out clears the restrictions (personal use is untouched)');
   await R.click('#hhSignOut'); await R.waitForSelector('#hhSignIn');
   ck('signed out: every personal screen is available again', await menuVisible(R, 'food'));
