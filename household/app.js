@@ -401,7 +401,7 @@ function paintLabels() {
 }
 
 // Owner only: one row of selectors per roommate. Each change is saved at once and reaches that person's devices live.
-let accessSig = '';
+let accessSig = null;
 function paintAccessPanel() {
   const box = $('#hhAccess'); if (!box) return;
   box.hidden = !iAmOwner(); if (!iAmOwner()) return;
@@ -417,7 +417,7 @@ function paintAccessPanel() {
   $$('#hhAccessBody fieldset').forEach(fs => $$('select', fs).forEach(sel => { sel.onchange = async () => {
     const next = {}; $$('select', fs).forEach(x => { next[x.dataset.mod] = x.value; });
     try { await store.setMemberModules(hid, fs.dataset.uid, next); $('#hhAccessErr').textContent = ''; toast('Access updated for ' + nameOf(fs.dataset.uid)); }
-    catch (e) { $('#hhAccessErr').textContent = errText(e); accessSig = ''; update(); }
+    catch (e) { $('#hhAccessErr').textContent = errText(e); accessSig = null; update(); }
   }; }));
 }
 
@@ -658,7 +658,7 @@ function announce(prev, next) {
 function startSubscription() {
   if (unsub) unsub();
   const monthChanged = subMonth !== null && subMonth !== curMonth();
-  subMonth = curMonth(); lastSig = ''; accessSig = '';
+  subMonth = curMonth(); lastSig = ''; accessSig = null;
   if (monthChanged && screen === 'household' && $('#fDate')) { editing = null; resetFoodForm(); }
   CATEGORIES.forEach(c => { dirty[c] = false; });
   unsub = store.subscribe(hid, [subMonth, prevMonthKey(subMonth)], s => {
