@@ -36,6 +36,7 @@ async function setAccess(owner, who, mod, level) {
   await O.waitForSelector('#hhHName'); await O.fill('#hhHName', 'Flat 4B'); await O.click('#hhCreate'); await O.waitForSelector('#hhMembers');
   ck('owner sees every menu item', (await Promise.all(['food', 'rent', 'electricity', 'act', 'other', 'household'].map(i => menuVisible(O, i)))).every(Boolean));
   ck('owner sees the Access panel', await O.locator('#hhAccess').isVisible());
+  ck('owner with no roommates yet sees a helpful empty message', /No roommates yet/.test(await O.locator('#hhAccessBody').textContent()));
   ck('invite choices default to "home bills only"', (await O.inputValue('#hhInvitePreset')) === 'bills-only');
   await O.click('#tab-food'); await O.fill('#fAmount', '120'); await O.fill('#fNote', 'Owner groceries'); await O.click('#fSave');
   await O.waitForSelector('#foodList li strong');
