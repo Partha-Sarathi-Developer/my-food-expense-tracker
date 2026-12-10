@@ -42,7 +42,7 @@ async function newPerson(ctx, name, link) {
   await A.waitForSelector('#hhMembers');
   ck('household created, owner listed', (await text(A, '#hhMembers')).includes('Asha'));
   ck('status chip says Demo mode', /Demo/.test(await text(A, '#hhStatus')));
-  await A.click('#hhAddRoommate'); await A.waitForSelector('#hhInviteLink');
+  await A.selectOption('#hhInvitePreset', 'everything'); await A.click('#hhAddRoommate'); await A.waitForSelector('#hhInviteLink');
   const link = await A.inputValue('#hhInviteLink');
   ck('invite link has join code', /\?join=h_[a-z0-9]+\.[a-z0-9]{24}$/.test(link), link.replace(/h_.*/, 'h_...'));
 
@@ -63,7 +63,7 @@ async function newPerson(ctx, name, link) {
   await C0.close();
 
   console.log('== third roommate (name with HTML must be escaped)');
-  await A.click('#hhAddRoommate'); await A.waitForTimeout(150);
+  await A.selectOption('#hhInvitePreset', 'everything'); await A.click('#hhAddRoommate'); await A.waitForTimeout(150);
   const link2 = await A.inputValue('#hhInviteLink');
   const evil = '<img src=x onerror=window.__x=1>';
   const C = await newPerson(ctx, evil, link2);

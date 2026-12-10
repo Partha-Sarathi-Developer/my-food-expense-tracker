@@ -45,7 +45,7 @@ const SECRETS = ['Olive', 'Zed', 'Alice', 'Groceries', 'Printer paper', '123.45'
   ck('Zed sees nothing of the other household', !zt.includes('Flat 4B') && !zt.includes('Groceries') && !zt.includes('123.45') && !zt.includes('Olive'));
   ck('each household has one member', (await olive.locator('#hhMembers li').count()) === 1 && (await zed.locator('#hhMembers li').count()) === 1);
   // Olive's invite link only ever lets someone into Olive's household
-  await olive.click('#hhAddRoommate'); await olive.waitForSelector('#hhInviteLink');
+  await olive.selectOption('#hhInvitePreset', 'everything'); await olive.click('#hhAddRoommate'); await olive.waitForSelector('#hhInviteLink');
   const link = await olive.inputValue('#hhInviteLink');
   ck('the invite link carries only an id and a code', /\?join=[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/.test(link) && !SECRETS.some(s => link.includes(s)), link.replace(BASE, ''));
   await zed.waitForTimeout(300);

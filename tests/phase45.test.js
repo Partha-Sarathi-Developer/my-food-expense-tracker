@@ -1,5 +1,6 @@
 // Phase 4 (configuration) and Phase 5 (concurrency, privacy) logic tests. No browser, no Firebase.
 import test from 'node:test';
+const FULL = { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' };   // these tests are about food and bills, so the invited tenant gets full access
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +104,7 @@ test('demo: household starts with INR / en-IN / everyone, and the owner can chan
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
   assert.deepEqual([snapOf(owner, hid).household.settings.currency, snapOf(owner, hid).household.settings.locale, snapOf(owner, hid).household.settings.defaultSplit], ['INR', 'en-IN', 'everyone']);
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   await assert.rejects(alice.updateSettings(hid, { currency: 'USD' }), /owner/i);
   await owner.updateSettings(hid, { currency: 'USD', locale: 'en-US', defaultSplit: 'payer' });
   const s = snapOf(alice, hid).household.settings;
@@ -117,7 +118,7 @@ test('concurrency (demo store): the second of two edits to the same bill is refu
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   const ids = [owner.getUser().uid, alice.getUser().uid];
   const bill = total => ({ paidBy: ids[0], participants: ids, totalPaise: total });
   await owner.saveBill(hid, '2026-12', 'rent', bill(700000), 0);                 // v1
@@ -133,7 +134,7 @@ test('concurrency (demo store): two creators of the same bill, and two editors o
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   const ids = [owner.getUser().uid, alice.getUser().uid];
   const bill = { paidBy: ids[0], participants: ids, totalPaise: 30000 };
   await owner.saveBill(hid, '2026-12', 'water', bill, 0);

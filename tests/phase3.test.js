@@ -1,5 +1,6 @@
 // Phase 3 logic: unequal split weights, month lock, household settings, household switcher (Demo store).
 import test from 'node:test';
+const FULL = { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' };   // these tests are about food and bills, so the invited tenant gets full access
 import assert from 'node:assert/strict';
 
 const mem = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
@@ -56,7 +57,7 @@ async function setup() {
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   return { owner, alice, hid };
 }
 const snapOf = (st, hid) => { let s; st.subscribe(hid, ['2026-12', '2026-11'], x => { s = x; })(); return s; };
@@ -103,7 +104,7 @@ test('demo: a person in two households can list and switch between them', async 
   const olive = await person('Olive'); const zed = await person('Zed');
   const h1 = await olive.createHousehold('Flat');
   const h2 = await zed.createHousehold('Office');
-  await olive.joinHousehold(h2, await zed.createInvite(h2));      // Olive joins a second household (now active)
+  await olive.joinHousehold(h2, await zed.createInvite(h2, FULL));      // Olive joins a second household (now active)
   const list = await olive.getMyHouseholdsDetailed();
   assert.deepEqual(list.map(h => h.name).sort(), ['Flat', 'Office']);
   assert.equal(await olive.getMyHouseholdId(), h2);

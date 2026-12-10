@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Rules version: 5 (data schema 2). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+// Rules version: 6 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
 
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
@@ -25,6 +25,36 @@ service cloud.firestore {
         && getAfter(memberPath(hid, request.auth.uid)).data.status == 'active';
     }
     function isOwner(hid) { return isMember(hid) && get(hhPath(hid)).data.ownerUid == request.auth.uid; }
+
+    // Owner-based access control. Each tenant has members/{uid}.modules = { food, rent, water, electricity, internet }, each 'off' | 'view' | 'edit'.
+    // Only the owner can write it. The owner always has full access. A tenant with no setting gets food OFF and the bills at edit.
+    function modLevel(hid, m) {
+      return isOwner(hid) ? 'edit'
+        : get(memberPath(hid, request.auth.uid)).data.get('modules', {}).get(m, m == 'food' ? 'off' : 'edit');
+    }
+    function canRead(hid, m) { return isMember(hid) && modLevel(hid, m) in ['view', 'edit']; }
+    function canWrite(hid, m) { return isMember(hid) && modLevel(hid, m) == 'edit'; }
+    function billModule(cat) { return cat == 'act' ? 'internet' : cat; }
+    function okLevel(v) { return v in ['off', 'view', 'edit']; }
+    function okModules(mm) {
+      return mm is map
+        && mm.keys().hasOnly(['food', 'rent', 'water', 'electricity', 'internet'])
+        && (!('food' in mm) || okLevel(mm.food))
+        && (!('rent' in mm) || okLevel(mm.rent))
+        && (!('water' in mm) || okLevel(mm.water))
+        && (!('electricity' in mm) || okLevel(mm.electricity))
+        && (!('internet' in mm) || okLevel(mm.internet));
+    }
+    // The tenant's modules must be exactly what the owner put on the invite (so nobody can grant themselves access when joining).
+    function sameAsInvite(hid, code, d) {
+      return d.get('modules', null) == get(/databases/$(database)/documents/households/$(hid)/invites/$(code)).data.get('modules', null);
+    }
+    // Personal meal ticks follow the household: if the owner turned food off for this person, their ticks are not synced either.
+    function mealsAllowed(uid) {
+      let u = /databases/$(database)/documents/users/$(uid);
+      return !exists(u) || !('householdId' in get(u).data) || !isMember(get(u).data.householdId)
+        || modLevel(get(u).data.householdId, 'food') == 'edit';
+    }
 
     // One-time schema upgrade (v1 -> v2): the owner may add the missing householdId to an old document and change nothing else.
     function backfill(hid) {
@@ -111,6 +141,7 @@ service cloud.firestore {
       match /meals/{day} {
         allow read: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid
+          && mealsAllowed(uid)
           && day.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
           && request.resource.data.keys().hasOnly(['date', 'month', 'afternoon', 'evening', 'updatedAt'])
           && request.resource.data.keys().hasAll(['date', 'month', 'afternoon', 'evening', 'updatedAt'])
@@ -163,11 +194,17 @@ service cloud.firestore {
           && request.resource.data.status == 'active'
           && okText(request.resource.data.displayName, 60)
           && ((request.resource.data.role == 'owner' && getAfter(hhPath(hid)).data.ownerUid == uid)
-              || (request.resource.data.role == 'member' && validInvite(hid, request.resource.data.inviteCode, uid)));
+              || (request.resource.data.role == 'member' && validInvite(hid, request.resource.data.inviteCode, uid)
+                  && sameAsInvite(hid, request.resource.data.inviteCode, request.resource.data)));
 
         // The owner can remove other people. A removed person can come back only with a fresh invite.
         allow update: if (isOwner(hid) && uid != request.auth.uid
                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
+          // Access control: only the owner, only another ACTIVE member, only the modules field, only known modules and levels.
+          || (isOwner(hid) && uid != request.auth.uid
+              && resource.data.status == 'active' && resource.data.role == 'member'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modules'])
+              && okModules(request.resource.data.modules))
           // Ownership transfer: only the current owner, only the role field, only together with the household's new ownerUid.
           || (isOwner(hid) && getAfter(hhPath(hid)).data.ownerUid != request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
@@ -182,7 +219,8 @@ service cloud.firestore {
               && resource.data.status == 'removed'
               && request.resource.data.status == 'active'
               && request.resource.data.role == 'member'
-              && validInvite(hid, request.resource.data.inviteCode, uid));
+              && validInvite(hid, request.resource.data.inviteCode, uid)
+              && sameAsInvite(hid, request.resource.data.inviteCode, request.resource.data));
         allow delete: if false;
       }
 
@@ -190,7 +228,8 @@ service cloud.firestore {
         allow get: if signedIn();
         allow list: if isOwner(hid);
         allow create: if isOwner(hid)
-          && request.resource.data.keys().hasOnly(['createdBy', 'createdAt', 'expiresAt', 'used', 'householdId'])
+          && request.resource.data.keys().hasOnly(['createdBy', 'createdAt', 'expiresAt', 'used', 'householdId', 'modules'])
+          && (!('modules' in request.resource.data) || okModules(request.resource.data.modules))
           && request.resource.data.get('householdId', hid) == hid
           && request.resource.data.used == false
           && request.resource.data.createdBy == request.auth.uid
@@ -218,13 +257,13 @@ service cloud.firestore {
             && d.note is string && d.note.size() <= 120
             && d.deleted is bool;
         }
-        allow read: if isMember(hid);
-        allow create: if isMember(hid) && validFood(request.resource.data)
+        allow read: if canRead(hid, 'food');
+        allow create: if canWrite(hid, 'food') && validFood(request.resource.data)
           && monthOpen(hid, request.resource.data.month)
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.version == 1
           && request.resource.data.deleted == false;
-        allow update: if (isMember(hid) && validFood(request.resource.data)
+        allow update: if (canWrite(hid, 'food') && validFood(request.resource.data)
             && monthOpen(hid, resource.data.month) && monthOpen(hid, request.resource.data.month)
             && request.resource.data.version == resource.data.version + 1
             && request.resource.data.createdBy == resource.data.createdBy
@@ -262,9 +301,9 @@ service cloud.firestore {
                   || (d.prevReading is number && d.currReading is number && d.prevReading >= 0 && d.currReading >= d.prevReading
                       && isPaise(d.ratePaise) && d.ratePaise > 0));
         }
-        allow read: if isMember(hid);
-        allow create: if isMember(hid) && validBill(request.resource.data) && monthOpen(hid, month) && request.resource.data.version == 1;
-        allow update: if (isMember(hid) && validBill(request.resource.data) && monthOpen(hid, month)
+        allow read: if canRead(hid, billModule(category));
+        allow create: if canWrite(hid, billModule(category)) && validBill(request.resource.data) && monthOpen(hid, month) && request.resource.data.version == 1;
+        allow update: if (canWrite(hid, billModule(category)) && validBill(request.resource.data) && monthOpen(hid, month)
             && request.resource.data.version == resource.data.version + 1)
           || backfill(hid);
         allow delete: if false;

@@ -40,7 +40,7 @@ const chipText = p => p.locator('#mealSync').innerText();
 async function newPage(ctx, errs, name) {
   const p = await ctx.newPage();
   p.on('pageerror', e => errs.push(name + ': ' + e.message));
-  await p.goto(URL + '#food'); await p.waitForSelector('#weekView .wk-row');
+  await p.goto(URL + '?env=production#food'); await p.waitForSelector('#weekView .wk-row');
   return p;
 }
 async function signIn(p, email, name) {

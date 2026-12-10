@@ -1,5 +1,6 @@
 // Phase 7 logic: pilot feedback (validation, Demo store, export and delete), the summary tool, and the rollout plan.
 import test from 'node:test';
+const FULL = { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' };   // these tests are about food and bills, so the invited tenant gets full access
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,7 @@ test('demo: feedback is stored once per topic and month, only for a household yo
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice'); const zed = await person('Zed');
   const hid = await owner.createHousehold('Flat'); const other = await zed.createHousehold('Office');
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   await alice.sendFeedback(hid, { topic: 'roles', rating: 5, comment: 'clear' });
   await alice.sendFeedback(hid, { topic: 'roles', rating: 2, comment: 'changed my mind' });
   await alice.sendFeedback(hid, { topic: 'splits', rating: 4 });
@@ -54,7 +55,7 @@ test('demo: deleting your account deletes your feedback and nobody else\'s', asy
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
-  await alice.joinHousehold(hid, await owner.createInvite(hid));
+  await alice.joinHousehold(hid, await owner.createInvite(hid, FULL));
   await alice.sendFeedback(hid, { topic: 'roles', rating: 3, comment: 'ok' });
   await owner.sendFeedback(hid, { topic: 'roles', rating: 5, comment: 'owner note' });
   await alice.deleteMyAccount();

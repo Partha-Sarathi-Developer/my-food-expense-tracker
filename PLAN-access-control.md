@@ -1,6 +1,6 @@
 # Owner-based customization and access control: technical plan
 
-Status: PLAN ONLY. Nothing in this document is implemented yet. Approve or change the decisions in section 2, then the work in section 11 starts.
+Status: APPROVED AND BUILT. One decision changed at approval: the owner food is hidden from other tenants by default, including existing members with no setting (D4, as built). The tests are tests/permissions.test.js, the "access:" cases in tests/firestore-rules.test.js, tests/e2e-access.cjs (Demo mode) and tests/e2e-access-firebase.cjs (real store and rules in the emulators).
 
 ## 1. Where the code stands today
 
@@ -25,7 +25,7 @@ Gaps against this request:
 | D1 | **Modules**: `food`, `rent`, `water`, `electricity`, `internet` (the ACT Fibre bill). The other-expenses screen stays personal and always visible. | These are the items named in the request |
 | D2 | **Three access levels per module**: `off` (invisible, no access), `view` (read only), `edit` (read and write). The owner always has `edit` on everything and cannot change their own. | "Appropriate access for each tenant" needs more than on/off |
 | D3 | **Stored on the member document**: `households/{hid}/members/{uid}.modules = { food, rent, water, electricity, internet }`. Only the owner can write it. | Real-time already works for member documents; no extra document lookup in the rules |
-| D4 | **Defaults**: a member document with no `modules` field is treated as `edit` on the four bills and `edit` on food (so existing households keep working on the day the rules ship). New invites carry modules chosen by the owner; the suggested preset is `food: off`, bills `edit`. | No surprise lockout; matches "other tenants do not need my food" for new tenants |
+| D4 | **Defaults**: AS BUILT (changed at approval): a tenant with no `modules` field gets the four bills at `edit` and food `off`. New invites carry modules chosen by the owner; the suggested preset is `food: off`, bills `edit`. The owner always has everything. Existing tenants therefore lose sight of the owner food the day the rules ship, which is the intent. | No surprise lockout; matches "other tenants do not need my food" for new tenants |
 | D5 | **Self-grant is impossible**: a tenant cannot write `modules`, and a joining tenant's `modules` must equal what the invite says. | Closes the main bypass |
 | D6 | **The menu follows the signed-in user's active household.** Signed out or Demo mode: everything is visible (personal use, no tenancy). | The personal screens run on the user's own device, so another tenant never sees the owner's data; what must be hidden is the feature |
 | D7 | **No custom server.** The stack is static hosting plus Firebase, so Firestore security rules are the backend authorization layer. They are enforced for the app, REST calls and any script holding a valid token. No Cloud Functions are added (they need the paid plan and are not required). | Constraint: no new stack |
@@ -119,7 +119,7 @@ The owner can never lock themselves out: owners bypass `modLevel`.
 
 ## 9. Rollout and safety
 
-1. Ship rules v6 first. Old clients keep working because a missing `modules` field means full access (D4).
+1. Ship rules v6 first. Old clients keep working for the bills; a tenant without a `modules` field stops seeing the owner food (D4, as built). No data migration is needed because the defaults do the work.
 2. Ship the UI. Owners set access per tenant. Run the one-time migration to make levels explicit.
 3. Staging first (OPERATIONS.md): run the emulator suites, then a two-device manual check, then production.
 4. Rollback: re-publish rules v5. Data written in v6 only adds optional fields, so v5 ignores them.

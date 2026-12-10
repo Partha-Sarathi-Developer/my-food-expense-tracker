@@ -40,15 +40,19 @@
   ];
 
   function renderDash() {
-    const key = monthSelect.value, t = monthTotals(key), prev = monthTotals(prevMonthKey(key));
+    const showFood = !window.screenAllowed || window.screenAllowed('food');
+    const mt0 = k => { const x = monthTotals(k); return showFood ? x : { ...x, total: x.total - (x.food || 0), food: 0 }; };
+    const key = monthSelect.value, t = mt0(key), prev = mt0(prevMonthKey(key));
     const frag = document.createDocumentFragment();
 
     const head = el('div', 'dash-head');
     head.append(el('h3', null, monthLabel(key, { month: 'long', year: 'numeric' }) + ' at a glance'));
     const today = todayState();
-    const tb = el('button', 'dash-today' + (today.done ? ' done' : ''), '🍱 ' + today.text + (today.done ? '' : ' · Tick now'));
-    tb.type = 'button'; tb.onclick = () => window.showScreen && window.showScreen('food');
-    head.append(tb);
+    if (showFood) {
+      const tb = el('button', 'dash-today' + (today.done ? ' done' : ''), '🍱 ' + today.text + (today.done ? '' : ' · Tick now'));
+      tb.type = 'button'; tb.onclick = () => window.showScreen && window.showScreen('food');
+      head.append(tb);
+    }
     frag.append(head);
 
     // KPI tiles
@@ -61,8 +65,7 @@
     } else totalKpi.append(el('div', 'dash-kpi-sub', 'No earlier month to compare'));
     kpis.append(
       totalKpi,
-      kpi('Food', fmt(t.food), mealsIn(key) + (mealsIn(key) === 1 ? ' meal' : ' meals') + ' ticked'),
-      kpi('This week (food)', fmt(weekFoodPaise()), 'Mon to Fri'),
+      ...(showFood ? [kpi('Food', fmt(t.food), mealsIn(key) + (mealsIn(key) === 1 ? ' meal' : ' meals') + ' ticked'), kpi('This week (food)', fmt(weekFoodPaise()), 'Mon to Fri')] : []),
       kpi('Fixed bills', fmt(t.rent + t.act), 'Rent, water, ACT Fibre'),
       kpi('Electricity + other', fmt((t.elec || 0) + t.other), t.elec == null ? 'Electricity not entered' : 'Entered')
     );
@@ -72,7 +75,7 @@
     const split = el('div', 'dash-card');
     split.append(el('h4', null, 'Where it goes'));
     const bar = el('div', 'dash-stack'); bar.setAttribute('role', 'img');
-    const vals = PARTS.map(([label, k, color]) => ({ label, color, v: k === 'elec' ? (t.elec || 0) : t[k] }));
+    const vals = PARTS.filter(p => showFood || p[1] !== 'food').map(([label, k, color]) => ({ label, color, v: k === 'elec' ? (t.elec || 0) : t[k] }));
     bar.setAttribute('aria-label', vals.filter(x => x.v > 0).map(x => x.label + ' ' + fmt(x.v)).join(', '));
     vals.forEach(x => { if (x.v > 0 && t.total > 0) { const s = el('span'); s.style.width = (x.v / t.total * 100).toFixed(2) + '%'; s.style.background = x.color; bar.append(s); } });
     const legend = el('ul', 'dash-legend');
@@ -83,7 +86,7 @@
     const trend = el('div', 'dash-card');
     trend.append(el('h4', null, 'Last 6 months'));
     const keys = []; let k = key; for (let i = 0; i < 6; i++) { keys.unshift(k); k = prevMonthKey(k); }
-    const rows = keys.map(m => ({ m, t: monthTotals(m) })), max = Math.max(...rows.map(r => r.t.total), 1);
+    const rows = keys.map(m => ({ m, t: mt0(m) })), max = Math.max(...rows.map(r => r.t.total), 1);
     const chart = el('div', 'dash-trend');
     rows.forEach(({ m, t: mt }) => {
       const col = el('button', 'dash-col' + (m === key ? ' current' : '') + (mt.hasVariable ? '' : ' fixed')); col.type = 'button';
@@ -105,5 +108,6 @@
   window.render = function () { trackerRender(); renderDash(); };
   monthSelect.onchange = window.render;
   window.addEventListener('screenchange', e => { if (e.detail && e.detail.id === 'home') renderDash(); });
+  window.addEventListener('access-change', renderDash);
   renderDash();
 })();

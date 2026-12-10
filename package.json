@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/split.test.js tests/demo-store.test.js tests/phase3.test.js tests/phase45.test.js tests/monitor.test.js tests/ops-config.test.js tests/rollout.test.js",
+    "test": "node --test tests/split.test.js tests/demo-store.test.js tests/phase3.test.js tests/phase45.test.js tests/monitor.test.js tests/ops-config.test.js tests/rollout.test.js tests/permissions.test.js",
     "test:meals": "firebase emulators:exec --only auth,firestore --project roomate-expenses-3f5b4 \"node tests/e2e-meals-sync.cjs\"",
+    "test:access": "firebase emulators:exec --only auth,firestore --project roomate-expenses-3f5b4 \"node tests/e2e-access-firebase.cjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-household \"node --test tests/firestore-rules.test.js\"",
     "test:e2e": "node tests/run-e2e.cjs",
     "test:all": "npm test && npm run test:rules && npm run test:e2e"

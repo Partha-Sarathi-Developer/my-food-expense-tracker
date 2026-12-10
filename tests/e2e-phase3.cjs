@@ -26,7 +26,7 @@ const ck = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + na
   ck('settings are visible to the owner', await o.isVisible('#hhSettings'));
 
   // --- Alice joins with an invite ---
-  await o.click('#hhAddRoommate'); await o.waitForSelector('#hhInviteLink');
+  await o.selectOption('#hhInvitePreset', 'everything'); await o.click('#hhAddRoommate'); await o.waitForSelector('#hhInviteLink');
   const link = await o.inputValue('#hhInviteLink');
   const a = await open();
   await a.goto(link);

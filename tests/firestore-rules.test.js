@@ -22,7 +22,7 @@ beforeEach(async () => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'households', H), { name: 'Flat', ownerUid: 'owner', schemaVersion: 1, settings: {} });
     await setDoc(doc(db, 'households', H, 'members', 'owner'), { displayName: 'Owner', role: 'owner', status: 'active', joinedMonth: '2026-12' });
-    await setDoc(doc(db, 'households', H, 'members', 'alice'), { displayName: 'Alice', role: 'member', status: 'active', joinedMonth: '2026-12' });
+    await setDoc(doc(db, 'households', H, 'members', 'alice'), { displayName: 'Alice', role: 'member', status: 'active', joinedMonth: '2026-12', modules: { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' } });
     await setDoc(doc(db, 'households', H, 'members', 'bob'), { displayName: 'Bob', role: 'member', status: 'removed', joinedMonth: '2026-11' });
     await setDoc(doc(db, 'households', H, 'invites', 'goodcode'), { createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false });
     await setDoc(doc(db, 'households', H, 'invites', 'goodcode2'), { createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false });
@@ -699,4 +699,174 @@ test('feedback: people read and delete only their own notes; nobody reads anyone
   assert.equal(mine.size, 1);
   await assertFails(deleteDoc(doc(as('owner'), 'feedback', 'alice_roles_2026-12')));
   await assertSucceeds(deleteDoc(doc(as('alice'), 'feedback', 'alice_roles_2026-12')));
+});
+
+// ---------- owner-based access control (rules v6) ----------
+const MODS = (o = {}) => ({ food: 'off', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit', ...o });
+async function seedMember(uid, modules, extra = {}) {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const m = { displayName: uid, role: 'member', status: 'active', joinedMonth: '2026-12', ...extra };
+    if (modules !== undefined) m.modules = modules;
+    await setDoc(doc(ctx.firestore(), 'households', H, 'members', uid), m);
+  });
+}
+async function seedData() {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'households', H, 'foodEntries', 'fo1'), food({ createdBy: 'owner', paidBy: 'owner', participants: ['owner'] }));
+    for (const c of ['rent', 'water', 'electricity', 'act']) await setDoc(doc(db, 'households', H, 'months', '2026-12', 'bills', c), bill(c, { updatedBy: 'owner' }));
+  });
+}
+const mref = (db, uid) => doc(db, 'households', H, 'members', uid);
+const foodCol = db => collection(db, 'households', H, 'foodEntries');
+const billRef = (db, c) => doc(db, 'households', H, 'months', '2026-12', 'bills', c);
+
+test('access: a tenant with no settings gets the bills but not the owner food (defaults)', async () => {
+  await seedMember('ravi'); await seedData();
+  const db = as('ravi');
+  await assertFails(getDocs(foodCol(db)));
+  await assertFails(getDoc(doc(db, 'households', H, 'foodEntries', 'fo1')));
+  await assertFails(setDoc(doc(db, 'households', H, 'foodEntries', 'x1'), food({ createdBy: 'ravi', paidBy: 'ravi', participants: ['ravi'] })));
+  for (const c of ['rent', 'water', 'electricity', 'act']) await assertSucceeds(getDoc(billRef(db, c)));
+});
+
+test('access: the owner always has full access, including food', async () => {
+  await seedData();
+  const db = as('owner');
+  await assertSucceeds(getDocs(foodCol(db)));
+  await assertSucceeds(getDoc(billRef(db, 'electricity')));
+  await assertSucceeds(setDoc(doc(db, 'households', H, 'foodEntries', 'o2'), food({ createdBy: 'owner', paidBy: 'owner', participants: ['owner'] })));
+});
+
+test('access: per module levels (off, view, edit) are enforced on reads and writes', async () => {
+  await seedMember('mia', MODS({ food: 'view', electricity: 'off', rent: 'view' })); await seedData();
+  const db = as('mia');
+  await assertSucceeds(getDocs(foodCol(db)));                                     // food view: can read
+  await assertFails(setDoc(doc(db, 'households', H, 'foodEntries', 'm1'), food({ createdBy: 'mia', paidBy: 'mia', participants: ['mia'] })));   // but not write
+  await assertFails(getDoc(billRef(db, 'electricity')));                           // off: cannot read
+  await assertSucceeds(getDoc(billRef(db, 'rent')));                               // view: can read
+  await assertFails(updateDoc(billRef(db, 'rent'), { ...bill('rent', { version: 2, updatedBy: 'mia' }) }));   // view: cannot write
+  await assertSucceeds(getDoc(billRef(db, 'water')));                              // edit
+  await assertSucceeds(updateDoc(billRef(db, 'water'), { ...bill('water', { version: 2, updatedBy: 'mia' }) }));
+  await assertSucceeds(getDoc(billRef(db, 'act')));                                // internet maps to the act bill
+});
+
+test('access: the act bill follows the internet module', async () => {
+  await seedMember('ivy', MODS({ internet: 'off' })); await seedData();
+  await assertFails(getDoc(billRef(as('ivy'), 'act')));
+  await assertSucceeds(getDoc(billRef(as('ivy'), 'rent')));
+  await seedMember('ivy', MODS({ internet: 'view' }));
+  await assertSucceeds(getDoc(billRef(as('ivy'), 'act')));
+  await assertFails(updateDoc(billRef(as('ivy'), 'act'), bill('act', { version: 2, updatedBy: 'ivy' })));
+});
+
+test('access: only the owner changes modules, only for another active member, only that field', async () => {
+  await seedMember('ravi');
+  const set = (uid, mods, extra = {}) => updateDoc(mref(as(uid.by), uid.to), { modules: mods, ...extra });
+  await assertSucceeds(set({ by: 'owner', to: 'ravi' }, MODS({ food: 'view' })));
+  await assertFails(set({ by: 'ravi', to: 'ravi' }, MODS({ food: 'edit' })));              // self-grant
+  await assertFails(set({ by: 'alice', to: 'ravi' }, MODS({ food: 'edit' })));             // another tenant
+  await assertFails(set({ by: 'owner', to: 'owner' }, MODS()));                            // owner never edits own
+  await assertFails(set({ by: 'owner', to: 'bob' }, MODS()));                              // removed member
+  await assertFails(set({ by: 'owner', to: 'ravi' }, MODS({ food: 'admin' })));            // bad level
+  await assertFails(set({ by: 'owner', to: 'ravi' }, { ...MODS(), secrets: 'edit' }));     // unknown module
+  await assertFails(set({ by: 'owner', to: 'ravi' }, 'edit'));                             // not a map
+  await assertFails(set({ by: 'owner', to: 'ravi' }, MODS(), { role: 'owner' }));          // modules + role together
+  await assertFails(set({ by: 'owner', to: 'ravi' }, MODS(), { status: 'removed' }));      // modules + status together
+  await assertFails(set({ by: 'outsider', to: 'ravi' }, MODS()));
+  await assertFails(updateDoc(mref(as(null), 'ravi'), { modules: MODS() }));
+});
+
+test('access: a joining tenant gets exactly the modules on the invite, and cannot choose their own', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'households', H, 'invites', 'preset1'), { createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false, modules: MODS({ rent: 'view' }) });
+  });
+  await assertFails(joinBatch(as('eve'), 'eve', 'preset1', {}, { modules: MODS({ food: 'edit' }) }));      // grants self food
+  await assertFails(joinBatch(as('eve'), 'eve', 'preset1', {}, {}));                                      // drops the preset (tries for defaults)
+  await assertSucceeds(joinBatch(as('eve'), 'eve', 'preset1', {}, { modules: MODS({ rent: 'view' }) }));  // exactly the preset
+  await assertFails(getDocs(foodCol(as('eve'))));
+  // an invite without modules cannot be used to join with modules
+  await assertFails(joinBatch(as('fay'), 'fay', 'goodcode', {}, { modules: MODS({ food: 'edit' }) }));
+  await assertSucceeds(joinBatch(as('fay'), 'fay', 'goodcode', {}, {}));
+});
+
+test('access: invites accept only well-formed modules', async () => {
+  const mk = o => ({ createdBy: 'owner', createdAt: serverTimestamp(), expiresAt: hourFromNow(24), used: false, ...o });
+  await assertSucceeds(setDoc(doc(as('owner'), 'households', H, 'invites', 'p1'), mk({ modules: MODS() })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'invites', 'p2'), mk({ modules: MODS({ food: 'all' }) })));
+  await assertFails(setDoc(doc(as('owner'), 'households', H, 'invites', 'p3'), mk({ modules: { admin: 'edit' } })));
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'invites', 'p4'), mk({ createdBy: 'alice', modules: MODS() })));
+});
+
+test('access: a removed member rejoins with the new invite modules, not their old ones', async () => {
+  await seedMember('bob', MODS({ food: 'edit' }), { status: 'removed' });
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'households', H, 'invites', 'rej'), { createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: hourFromNow(24), used: false, modules: MODS() });
+  });
+  const rejoin = mods => { const db = as('bob'); const b = writeBatch(db);
+    b.update(doc(db, 'households', H, 'invites', 'rej'), { used: true, usedBy: 'bob' });
+    b.update(mref(db, 'bob'), { status: 'active', role: 'member', inviteCode: 'rej', modules: mods }); return b.commit(); };
+  await assertFails(rejoin(MODS({ food: 'edit' })));      // keeps the old food access
+  await assertSucceeds(rejoin(MODS()));
+});
+
+test('access: revoking takes effect on the next request; removed members have nothing', async () => {
+  await seedMember('ravi', MODS({ food: 'edit' })); await seedData();
+  await assertSucceeds(getDocs(foodCol(as('ravi'))));
+  await updateDoc(mref(as('owner'), 'ravi'), { modules: MODS({ food: 'off' }) });
+  await assertFails(getDocs(foodCol(as('ravi'))));
+  await assertFails(setDoc(doc(as('ravi'), 'households', H, 'foodEntries', 'late'), food({ createdBy: 'ravi', paidBy: 'ravi', participants: ['ravi'] })));
+});
+
+test('access: modules in one household never grant anything in another', async () => {
+  await seedMember('ravi', MODS({ food: 'edit' }));
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'households', 'h2', 'foodEntries', 'z1'), { ...food({ householdId: 'h2', createdBy: 'zed', paidBy: 'zed', participants: ['zed'] }) }); });
+  await assertFails(getDoc(doc(as('ravi'), 'households', 'h2', 'foodEntries', 'z1')));
+  await assertFails(getDocs(collection(as('ravi'), 'households', 'h2', 'foodEntries')));
+});
+
+test('access: ownership transfer gives the new owner full access at once', async () => {
+  await seedMember('ravi', MODS()); await seedData();
+  await assertFails(getDocs(foodCol(as('ravi'))));
+  const db = as('owner'); const b = writeBatch(db);
+  b.update(doc(db, 'households', H), { ownerUid: 'ravi' });
+  b.update(mref(db, 'ravi'), { role: 'owner' }); b.update(mref(db, 'owner'), { role: 'member' });
+  await assertSucceeds(b.commit());
+  await assertSucceeds(getDocs(foodCol(as('ravi'))));
+  await assertFails(getDocs(foodCol(as('owner'))));   // the old owner is now a tenant with the default (no food)
+});
+
+test('access: personal meal ticks are refused when the owner turned food off for that person', async () => {
+  const meal = d => ({ date: d, month: d.slice(0, 7), afternoon: true, evening: false, updatedAt: serverTimestamp() });
+  await seedMember('ravi', MODS());
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'users', 'ravi'), { householdId: H }); await setDoc(doc(ctx.firestore(), 'users', 'owner'), { householdId: H }); });
+  await assertFails(setDoc(doc(as('ravi'), 'users', 'ravi', 'meals', '2026-12-08'), meal('2026-12-08')));
+  await assertSucceeds(setDoc(doc(as('owner'), 'users', 'owner', 'meals', '2026-12-08'), meal('2026-12-08')));
+  await updateDoc(mref(as('owner'), 'ravi'), { modules: MODS({ food: 'edit' }) });
+  await assertSucceeds(setDoc(doc(as('ravi'), 'users', 'ravi', 'meals', '2026-12-08'), meal('2026-12-08')));
+  // a person with no household pointer is unaffected
+  await assertSucceeds(setDoc(doc(as('solo'), 'users', 'solo', 'meals', '2026-12-08'), meal('2026-12-08')));
+});
+
+test('access: month lock still wins over edit access', async () => {
+  await seedMember('ravi', MODS({ food: 'edit' }));
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'households', H, 'months', '2026-12'), { householdId: H, locked: true, lockedBy: 'owner', lockedAt: Timestamp.now() }); });
+  await assertFails(setDoc(doc(as('ravi'), 'households', H, 'foodEntries', 'lk'), food({ createdBy: 'ravi', paidBy: 'ravi', participants: ['ravi'] })));
+  await assertFails(setDoc(billRef(as('ravi'), 'rent'), bill('rent', { updatedBy: 'ravi' })));
+});
+
+test('access: audit stays owner-only and members still see the roster', async () => {
+  await seedMember('ravi');
+  await assertFails(getDocs(collection(as('ravi'), 'households', H, 'audit')));
+  await assertSucceeds(getDocs(collection(as('ravi'), 'households', H, 'members')));
+});
+
+test('access: creating a brand-new bill needs edit access to that bill (view and hidden are refused)', async () => {
+  await seedMember('vic', MODS({ rent: 'view', water: 'off', electricity: 'edit' }));
+  const fresh = (db, c) => setDoc(doc(db, 'households', H, 'months', '2027-01', 'bills', c), bill(c, { month: '2027-01', updatedBy: 'vic' }));
+  await assertFails(fresh(as('vic'), 'rent'));          // view only
+  await assertFails(fresh(as('vic'), 'water'));         // hidden
+  await assertSucceeds(fresh(as('vic'), 'electricity'));// edit
+  await seedMember('vic', MODS({ internet: 'view' }));
+  await assertFails(fresh(as('vic'), 'act'));          // internet view only: the act bill follows it
 });
