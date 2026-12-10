@@ -100,3 +100,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .hh-access legend { font-weight: 700; padding: 0 6px; }
 .hh-acc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; }
 .hh-acc-row select { min-width: 130px; }
+
+/* Food: customisable meal prices */
+.price-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; }
+.price-form label { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+.price-form input { width: 5.5em; padding: 6px 8px; border: 1px solid #d1d8dd; border-radius: 8px; font: inherit; }
+.price-form button { padding: 6px 12px; border-radius: 8px; border: 1px solid #d1d8dd; background: #fff; font: inherit; cursor: pointer; }
+.price-form button[type="submit"] { background: var(--accent, #0f9d7a); color: #fff; border-color: transparent; }
+.price-form .price-msg { flex-basis: 100%; color: #5c6873; min-height: 1em; }

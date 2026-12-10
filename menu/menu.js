@@ -6,7 +6,7 @@
 
   const SCREENS = [
     { id: 'home',        label: 'Home',        ico: '🏠' },
-    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon (₹70) and evening (₹80) meals each weekday. See the week, the whole month and past months.', ico: '🍱' },
+    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon and evening meals each weekday, and set what each meal costs. See the week, the whole month and past months.', ico: '🍱' },
     { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.', ico: '🏢' },
     { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at ₹8 per unit and the change from last month.', ico: '💡' },
     { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.', ico: '🌐' },

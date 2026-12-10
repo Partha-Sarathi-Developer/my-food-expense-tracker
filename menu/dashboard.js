@@ -109,5 +109,6 @@
   monthSelect.onchange = window.render;
   window.addEventListener('screenchange', e => { if (e.detail && e.detail.id === 'home') renderDash(); });
   window.addEventListener('access-change', renderDash);
+  window.addEventListener('prices-change', renderDash);
   renderDash();
 })();

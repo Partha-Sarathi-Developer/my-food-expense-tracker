@@ -105,7 +105,7 @@
 </section>
 
 <section class="tracker" data-screen="food">
-  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><div class="note">Afternoon = ₹70 · Evening = ₹80</div></div>
+  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><form class="price-form" id="priceForm" novalidate aria-label="Meal prices"><label>Afternoon ₹<input type="number" id="priceA" min="0" max="100000" step="1" inputmode="numeric"></label><label>Evening ₹<input type="number" id="priceE" min="0" max="100000" step="1" inputmode="numeric"></label><button type="submit">Save prices</button><button type="button" id="priceReset">Reset</button><span class="price-msg" id="priceMsg" role="status" aria-live="polite"></span></form></div>
   <div class="row header"><div>Date</div><div>Day</div><div>Afternoon</div><div>Evening</div><div>Total</div></div>
   <div id="rows"></div>
 </section>
@@ -186,8 +186,16 @@
 </div>
 
 <script>
-const AFTERNOON_PRICE = 70;
-const EVENING_PRICE = 80;
+// Meal prices are customisable per user (saved in this browser). Defaults are the original 70 / 80.
+const DEFAULT_PRICES = { afternoon: 70, evening: 80 };
+const PRICE_KEY = 'food_meal_prices_v1';
+let AFTERNOON_PRICE = DEFAULT_PRICES.afternoon;
+let EVENING_PRICE = DEFAULT_PRICES.evening;
+function validPrice(v) { return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100000; }
+try {
+  const p = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null');
+  if (p && validPrice(p.afternoon) && validPrice(p.evening)) { AFTERNOON_PRICE = p.afternoon; EVENING_PRICE = p.evening; }
+} catch (e) { /* bad saved prices: keep defaults */ }
 const KEY = 'weekday_food_expense_tracker_v4';
 const monthSelect = document.getElementById('month');
 const rows = document.getElementById('rows');
@@ -489,6 +497,28 @@ window.applyRemoteMeals = list => {
 };
 
 downloadExcel.onclick = exportToExcel;
+
+// Customise the Afternoon / Evening amounts. Applies to every month's totals on this device.
+(function priceControls() {
+  const form = document.getElementById('priceForm'), inA = document.getElementById('priceA'), inE = document.getElementById('priceE'), msg = document.getElementById('priceMsg');
+  if (!form) return;
+  const show = () => { inA.value = AFTERNOON_PRICE; inE.value = EVENING_PRICE; };
+  const apply = (a, e, text) => {
+    AFTERNOON_PRICE = a; EVENING_PRICE = e;
+    try { localStorage.setItem(PRICE_KEY, JSON.stringify({ afternoon: a, evening: e })); } catch (err) { /* still applied for this visit */ }
+    show(); render();
+    window.dispatchEvent(new CustomEvent('prices-change'));
+    msg.textContent = text;
+  };
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const a = inA.value.trim() === '' ? NaN : Number(inA.value), e = inE.value.trim() === '' ? NaN : Number(inE.value);
+    if (!validPrice(a) || !validPrice(e)) { msg.textContent = 'Enter whole amounts from 0 to 100000.'; return; }
+    apply(a, e, 'Prices saved.');
+  };
+  document.getElementById('priceReset').onclick = () => apply(DEFAULT_PRICES.afternoon, DEFAULT_PRICES.evening, 'Prices reset.');
+  show();
+})();
 render();
 </script>
 <script>
