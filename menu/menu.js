@@ -22,9 +22,22 @@
   const tagged = Array.from(document.querySelectorAll('[data-screen]'));
   const links = new Map();
   let active = null;
+  // Access control: the household code tells this menu which screens the signed-in person may open (null = all, for personal use).
+  // This only hides things; the real protection is firestore.rules.
+  let allowed = null;
+  const isAllowed = id => id === 'home' || !allowed || allowed.indexOf(id) >= 0;
+  window.screenAllowed = isAllowed;
+  window.setAllowedScreens = list => {
+    allowed = Array.isArray(list) ? list.slice() : null;
+    links.forEach((a, key) => { a.parentElement.hidden = !isAllowed(key); });
+    if (active && !isAllowed(active)) { const was = active; show('home', true); window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: was } })); }
+    window.dispatchEvent(new CustomEvent('access-change'));
+    if (typeof render === 'function') render();      // redraw the Home dashboard without hidden figures
+  };
 
   function show(id, push) {
     if (IDS.indexOf(id) < 0) id = 'home';
+    if (!isAllowed(id)) { const denied = id; id = 'home'; push = true; window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: denied } })); }
     active = id;
     document.body.setAttribute('data-screen', id);
     const meta = SCREENS.find(s => s.id === id) || {};
@@ -48,7 +61,7 @@
   function go(raw, push) {
     const al = ALIAS[raw];
     show(al ? al.screen : raw, push && !al);
-    if (al) { const t = document.getElementById(al.anchor); if (t) t.scrollIntoView({ block: 'start' }); }
+    if (al && isAllowed(al.screen)) { const t = document.getElementById(al.anchor); if (t) t.scrollIntoView({ block: 'start' }); }
   }
   window.showScreen = id => go(id, true);
 

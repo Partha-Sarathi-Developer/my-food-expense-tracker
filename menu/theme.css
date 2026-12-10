@@ -92,3 +92,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .dash-note{font-size:12px;color:var(--muted);margin:10px 0 0}
 @media(min-width:720px){.dash-fillwrap{height:120px}}
 @media(min-width:900px){.dash-kpis{grid-template-columns:repeat(6,1fr)}.dash-kpi.main{grid-column:span 2}}
+
+/* Access control */
+.access-notice { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 420px); background: #19734a; color: #f2fbf6; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.access-notice[hidden] { display: none; }
+.hh-access { border: 1px solid #cfe5d8; border-radius: 10px; margin: 8px 0; padding: 6px 10px 10px; }
+.hh-access legend { font-weight: 700; padding: 0 6px; }
+.hh-acc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; }
+.hh-acc-row select { min-width: 130px; }

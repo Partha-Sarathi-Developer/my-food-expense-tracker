@@ -1,6 +1,7 @@
 // Phase 2 behaviour of the Demo store (same interface as the Firebase store): ownership transfer, leaving,
 // export and delete-my-account. Run with: npm test
 import test from 'node:test';
+const FULL = { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' };   // these tests are about food and bills, so the invited tenant gets full access
 import assert from 'node:assert/strict';
 
 // Minimal browser stand-ins; the demo store only needs storage and a window to listen on.
@@ -24,7 +25,7 @@ async function setup() {
   globalThis.localStorage = mem();
   const owner = await person('Olive'); const alice = await person('Alice');
   const hid = await owner.createHousehold('Flat');
-  const code = await owner.createInvite(hid);
+  const code = await owner.createInvite(hid, FULL);
   await alice.joinHousehold(hid, code);
   return { owner, alice, hid };
 }
@@ -37,7 +38,7 @@ test('transfer: owner hands over; roles flip; new owner gets owner powers', asyn
   assert.equal(snap.members.find(m => m.uid === alice.getUser().uid).role, 'owner');
   assert.equal(snap.members.find(m => m.uid === owner.getUser().uid).role, 'member');
   await assert.doesNotReject(alice.createInvite(hid));
-  await assert.rejects(owner.createInvite(hid), /owner/i);
+  await assert.rejects(owner.createInvite(hid, FULL), /owner/i);
 });
 
 test('transfer: only the owner, only to an active member, never to yourself', async () => {

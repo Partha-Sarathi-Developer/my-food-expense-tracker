@@ -3,6 +3,7 @@
 // "storage" event pushes changes to the other tabs, so you can try the whole flow with no setup.
 // It enforces the same membership and version rules as firestore.rules. It is NOT shared between devices.
 import { SCHEMA_VERSION } from './version.js';
+import { isValidModules, levelOf, moduleOfBill } from './permissions.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const DB_KEY = 'household_demo_db_v1';
@@ -33,6 +34,12 @@ export function createDemoStore() {
     return h;
   };
   const audit = (h, action, detail) => h.audit.push({ at: Date.now(), actor: user.uid, action, detail });
+  // Same access rules as firestore.rules: the owner has everything; a tenant gets what the owner set (default: bills yes, food no).
+  const level = (h, m) => levelOf(h.members[user.uid], m, h.ownerUid === user.uid);
+  const requireLevel = (h, m, need) => {
+    const l = level(h, m);
+    if (l === 'off' || (need === 'edit' && l !== 'edit')) throw new PermissionError(l === 'off' ? 'The owner has not given you access to this.' : 'You can view this but not change it.');
+  };
 
   return {
     mode: 'demo',
@@ -83,12 +90,21 @@ export function createDemoStore() {
       save(db); notify(); return hid;
     },
 
-    async createInvite(hid) {
+    async createInvite(hid, modules) {
       const db = load(); const h = requireMember(db, hid);
       if (h.ownerUid !== user.uid) throw new PermissionError('Only the household owner can invite roommates.');
+      if (modules !== undefined && !isValidModules(modules)) throw new ValidationError('Invalid access settings.');
       const code = rid(24);
-      h.invites[code] = { householdId: hid, createdBy: user.uid, createdAt: Date.now(), expiresAt: Date.now() + 48 * 3600 * 1000, used: false };
+      h.invites[code] = { householdId: hid, createdBy: user.uid, createdAt: Date.now(), expiresAt: Date.now() + 48 * 3600 * 1000, used: false, ...(modules ? { modules: { ...modules } } : {}) };
       audit(h, 'invite.create', ''); save(db); return code;
+    },
+    async setMemberModules(hid, uid, modules) {
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can change access.');
+      if (!isValidModules(modules)) throw new ValidationError('Invalid access settings.');
+      if (uid === user.uid) throw new ValidationError('The owner always has full access.');
+      const t = h.members[uid]; if (!t || t.status !== 'active' || t.role !== 'member') throw new ValidationError('Choose an active tenant.');
+      t.modules = { ...modules }; audit(h, 'access.update', uid); save(db); notify();
     },
 
     async joinHousehold(hid, code) {
@@ -98,7 +114,7 @@ export function createDemoStore() {
       const prev = h.members[user.uid];
       if (prev && prev.status === 'active') throw new ValidationError('You are already in this household.');
       inv.used = true; inv.usedBy = user.uid;
-      h.members[user.uid] = { uid: user.uid, displayName: user.displayName, role: 'member', status: 'active', joinedMonth: monthNow() };
+      h.members[user.uid] = { uid: user.uid, displayName: user.displayName, role: 'member', status: 'active', joinedMonth: monthNow(), ...(inv.modules ? { modules: { ...inv.modules } } : {}) };
       db.users[user.uid] = hid; audit(h, 'member.join', user.displayName);
       save(db); notify(); return hid;
     },
@@ -185,14 +201,15 @@ export function createDemoStore() {
       const run = () => {
         const db = load(); const h = db.households[hid]; const me = user && h && h.members[user.uid];
         if (!h || !me || me.status !== 'active') { cb(null); return; }
-        const want = new Set(months);
+        const want = new Set(months); const owner = h.ownerUid === user.uid;
+        const lv = m => levelOf(me, m, owner);
         const bills = {};
-        Object.keys(h.bills).forEach(k => { if (want.has(k.split('/')[0])) bills[k] = h.bills[k]; });
+        Object.keys(h.bills).forEach(k => { const [mo, cat] = k.split('/'); if (want.has(mo) && lv(moduleOfBill(cat)) !== 'off') bills[k] = h.bills[k]; });
         cb({
           household: { id: h.id, name: h.name, ownerUid: h.ownerUid, settings: h.settings },
-          members: Object.values(h.members),
-          food: Object.entries(h.food).filter(([, f]) => want.has(f.month)).map(([id, f]) => ({ id, ...f })),
-          bills, locks: { ...(h.locks || {}) },
+          members: Object.values(h.members).map(x => ({ ...x })),
+          food: lv('food') === 'off' ? [] : Object.entries(h.food).filter(([, f]) => want.has(f.month)).map(([id, f]) => ({ id, ...f })),
+          bills, locks: { ...(h.locks || {}) }, unavailable: {},
         });
         onStatus && onStatus('demo');
       };
@@ -201,7 +218,7 @@ export function createDemoStore() {
     },
 
     async addFood(hid, entry) {
-      const db = load(); const h = requireMember(db, hid);
+      const db = load(); const h = requireMember(db, hid); requireLevel(h, 'food', 'edit');
       const e = cleanFood(entry);
       if (h.locks && h.locks[e.month]) throw new PermissionError('This month is locked.');
       if (!h.members[e.paidBy] || e.participants.some(p => !h.members[p])) throw new ValidationError('Unknown roommate selected.');
@@ -210,7 +227,7 @@ export function createDemoStore() {
       audit(h, 'food.add', id); save(db); notify(); return id;
     },
     async updateFood(hid, id, expectedVersion, patch) {
-      const db = load(); const h = requireMember(db, hid); const cur = h.food[id];
+      const db = load(); const h = requireMember(db, hid); requireLevel(h, 'food', 'edit'); const cur = h.food[id];
       if (!cur) throw new ConflictError('This entry no longer exists.');
       if (cur.version !== expectedVersion) throw new ConflictError();
       if (cur.createdBy !== user.uid && h.ownerUid !== user.uid) throw new PermissionError('Only the person who added this (or the owner) can change it.');
@@ -222,7 +239,7 @@ export function createDemoStore() {
       audit(h, 'food.update', id); save(db); notify();
     },
     async deleteFood(hid, id, expectedVersion) {
-      const db = load(); const h = requireMember(db, hid); const cur = h.food[id];
+      const db = load(); const h = requireMember(db, hid); requireLevel(h, 'food', 'edit'); const cur = h.food[id];
       if (!cur) throw new ConflictError('This entry no longer exists.');
       if (cur.version !== expectedVersion) throw new ConflictError();
       if (cur.createdBy !== user.uid && h.ownerUid !== user.uid) throw new PermissionError('Only the person who added this (or the owner) can delete it.');
@@ -233,7 +250,7 @@ export function createDemoStore() {
 
     async saveBill(hid, month, category, data, expectedVersion) {
       if (!isMonth(month)) throw new ValidationError('Invalid month.');
-      const db = load(); const h = requireMember(db, hid);
+      const db = load(); const h = requireMember(db, hid); requireLevel(h, moduleOfBill(category), 'edit');
       const clean = cleanBill(category, data);
       if (!h.members[clean.paidBy] || clean.participants.some(p => !h.members[p])) throw new ValidationError('Unknown roommate selected.');
       if (h.locks && h.locks[month]) throw new PermissionError('This month is locked.');

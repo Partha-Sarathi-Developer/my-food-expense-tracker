@@ -1,6 +1,7 @@
 // Firebase store: central storage in Firestore with push updates through live listeners.
 // Same interface as store-demo.js. The Firebase SDK is loaded from Google's CDN only when a config is present.
 import { SCHEMA_VERSION } from './version.js';
+import { MODULES, isValidModules, levelOf, moduleOfBill } from './permissions.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -145,21 +146,39 @@ export async function createFirebaseStore(config) {
       return hid;
     },
 
-    async createInvite(hid) {
+    // The owner chooses what the invited tenant may see (modules). Without a choice the tenant gets the defaults (bills yes, food no).
+    async createInvite(hid, modules) {
       need(); const code = randomCode(24);
+      if (modules !== undefined && !isValidModules(modules)) throw new ValidationError('Invalid access settings.');
       try {
         await setDoc(doc(db, 'households', hid, 'invites', code), {
           householdId: hid, createdBy: user.uid, createdAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 48 * 3600 * 1000), used: false,
+          ...(modules ? { modules } : {}),
         });
       } catch (e) { throw mapError(e); }
       return code;
     },
 
+    // Owner only: set what one tenant may see or change. The rules refuse anyone else, so this is not just a UI check.
+    async setMemberModules(hid, uid, modules) {
+      need();
+      if (!isValidModules(modules)) throw new ValidationError('Invalid access settings.');
+      if (uid === user.uid) throw new ValidationError('The owner always has full access.');
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'households', hid, 'members', uid), { modules });
+      batch.set(auditRef(hid), auditData('access.update', uid + ' ' + MODULES.map(m => m[0] + ':' + (modules[m] || '-')).join(' ')));
+      try { await batch.commit(); } catch (e) { throw mapError(e); }
+    },
+
     async joinHousehold(hid, code, displayName) {
       need(); const dname = cleanName(displayName || user.displayName, 'Your name');
+      // Copy the access the owner put on the invite; the rules refuse anything different.
+      let invMods;
+      try { const inv = await getDoc(doc(db, 'households', hid, 'invites', code)); invMods = inv.exists() ? inv.data().modules : undefined; }
+      catch (e) { throw mapError(e); }
       const batch = writeBatch(db);
       batch.update(doc(db, 'households', hid, 'invites', code), { used: true, usedBy: user.uid });
-      batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'member', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp(), inviteCode: code });
+      batch.set(doc(db, 'households', hid, 'members', user.uid), { displayName: dname, role: 'member', status: 'active', joinedMonth: monthNow(), joinedAt: serverTimestamp(), inviteCode: code, ...(invMods ? { modules: invMods } : {}) });
       batch.set(doc(db, 'users', user.uid), { householdId: hid, householdIds: arrayUnion(hid) }, { merge: true });
       try { await batch.commit(); } catch (e) { throw mapError(e); }
       return hid;
@@ -203,7 +222,8 @@ export async function createFirebaseStore(config) {
           if (!mem.exists() || mem.data().status !== 'active') { out.households.push({ id: hid, membership: mem.exists() ? mem.data() : null }); continue; }
           const hh = await getDoc(H(hid));
           const mine = [];
-          (await getDocs(query(collection(db, 'households', hid, 'foodEntries'), where('createdBy', '==', user.uid)))).forEach(d => mine.push({ id: d.id, ...d.data() }));
+          try { (await getDocs(query(collection(db, 'households', hid, 'foodEntries'), where('createdBy', '==', user.uid)))).forEach(d => mine.push({ id: d.id, ...d.data() })); }
+          catch (e) { /* no food access in this household: nothing to export from it */ }
           out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem.data(), foodEntriesYouAdded: mine });
         }
         (await getDocs(collection(db, 'users', user.uid, 'meals'))).forEach(d => out.meals.push({ date: d.id, ...d.data() }));
@@ -283,44 +303,66 @@ export async function createFirebaseStore(config) {
     subscribe(hid, months, cb, onStatus) {
       const state = { household: null, members: [], food: [], bills: {}, locks: {} };
       const pending = new Set(); let denied = false; let queued = false;
+      const dyn = {};            // listeners that depend on this person's access: key -> unsubscribe
+      const unavailable = {};    // modules whose listener was refused: only that part is blank, the household keeps working
       const emit = () => {
         if (queued) return; queued = true;
         Promise.resolve().then(() => {
           queued = false;
           if (denied || !state.household) { cb(null); return; }
-          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks });
+          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks, unavailable: { ...unavailable } });
           onStatus && onStatus(!navigator.onLine ? 'offline' : pending.size ? 'pending' : 'live');
         });
       };
       const track = (key, snap) => { if (snap.metadata.hasPendingWrites || (snap.metadata.fromCache && !navigator.onLine)) pending.add(key); else pending.delete(key); };
       const fail = () => { denied = true; emit(); };
       const unsubs = [];
+      const ms10 = months.slice(0, 10);
+      // Start or stop the food and bill listeners to match what the owner currently allows this person.
+      // Nothing is requested before the first members snapshot, so a tenant never triggers refused reads.
+      const stopDyn = key => { if (dyn[key]) { dyn[key](); delete dyn[key]; pending.delete(key); } };
+      const applyAccess = () => {
+        const me = user && state.members.find(m => m.uid === user.uid); if (!me || !state.household) return;
+        const owner = state.household.ownerUid === user.uid;
+        const lv = m => levelOf(me, m, owner);
+        const wantFood = lv('food') !== 'off';
+        if (wantFood && !dyn.f) {
+          delete unavailable.food;
+          dyn.f = onSnapshot(query(collection(db, 'households', hid, 'foodEntries'), where('month', 'in', ms10)), { includeMetadataChanges: true }, s => {
+            track('f', s);
+            state.food = s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, createdAt: ms(x.createdAt), updatedAt: ms(x.updatedAt) }; });
+            emit();
+          }, () => { unavailable.food = true; state.food = []; stopDyn('f'); emit(); });
+        } else if (!wantFood && dyn.f) { stopDyn('f'); state.food = []; }
+        ['rent', 'water', 'electricity', 'act'].forEach(cat => {
+          const want = lv(moduleOfBill(cat)) !== 'off';
+          ms10.forEach(m => {
+            const key = 'b' + m + '/' + cat;
+            if (want && !dyn[key]) {
+              delete unavailable[moduleOfBill(cat)];
+              dyn[key] = onSnapshot(doc(db, 'households', hid, 'months', m, 'bills', cat), { includeMetadataChanges: true }, s => {
+                track(key, s);
+                if (s.exists()) { const x = s.data(); state.bills[m + '/' + cat] = { ...x, updatedAt: ms(x.updatedAt) }; } else delete state.bills[m + '/' + cat];
+                emit();
+              }, () => { unavailable[moduleOfBill(cat)] = true; stopDyn(key); delete state.bills[m + '/' + cat]; emit(); });
+            } else if (!want && dyn[key]) { stopDyn(key); delete state.bills[m + '/' + cat]; }
+          });
+        });
+      };
       unsubs.push(onSnapshot(H(hid), { includeMetadataChanges: true }, s => {
         track('h', s);
         state.household = s.exists() ? { id: hid, name: s.data().name, ownerUid: s.data().ownerUid, settings: s.data().settings || {} } : null;
-        emit();
+        applyAccess(); emit();
       }, fail));
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'members'), { includeMetadataChanges: true }, s => {
-        track('m', s); state.members = s.docs.map(d => ({ uid: d.id, ...d.data() })); emit();
+        track('m', s); state.members = s.docs.map(d => ({ uid: d.id, ...d.data() })); applyAccess(); emit();
       }, fail));
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'months'), { includeMetadataChanges: true }, s => {
         track('l', s); state.locks = {}; s.docs.forEach(d => { state.locks[d.id] = d.data().locked === true; }); emit();
       }, fail));
-      const ms10 = months.slice(0, 10);
-      unsubs.push(onSnapshot(query(collection(db, 'households', hid, 'foodEntries'), where('month', 'in', ms10)), { includeMetadataChanges: true }, s => {
-        track('f', s);
-        state.food = s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, createdAt: ms(x.createdAt), updatedAt: ms(x.updatedAt) }; });
-        emit();
-      }, fail));
-      ms10.forEach(m => unsubs.push(onSnapshot(collection(db, 'households', hid, 'months', m, 'bills'), { includeMetadataChanges: true }, s => {
-        track('b' + m, s);
-        Object.keys(state.bills).forEach(k => { if (k.startsWith(m + '/')) delete state.bills[k]; });
-        s.docs.forEach(d => { const x = d.data(); state.bills[m + '/' + d.id] = { ...x, updatedAt: ms(x.updatedAt) }; });
-        emit();
-      }, fail)));
       const net = () => emit();
       window.addEventListener('online', net); window.addEventListener('offline', net);
-      return () => { unsubs.forEach(u => u()); window.removeEventListener('online', net); window.removeEventListener('offline', net); };
+      return () => { unsubs.forEach(u => u()); Object.keys(dyn).forEach(stopDyn); window.removeEventListener('online', net); window.removeEventListener('offline', net); };
     },
 
     // Adds are plain writes with a client-made id, so they work offline and a retry cannot duplicate.

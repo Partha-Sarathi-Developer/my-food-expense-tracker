@@ -3,6 +3,7 @@
 import { createStore } from './store.js';
 import { startMealSync } from './meals-sync.js';
 import { flags, ENV } from './flags.js';
+import { MODULES, MODULE_LABELS, PRESETS, levelOf, visibleScreens, moduleOfBill, normalizeModules } from './permissions.js';
 import { installMonitor } from './monitor.js';
 import { CATEGORIES, DEFAULTS, CURRENCIES, LOCALES, setFormat, currencySymbol, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
 
@@ -30,6 +31,21 @@ const nameOf = uid => { const m = snap && snap.members.find(x => x.uid === uid);
 let myHouseholds = [];
 const isLocked = m => !!(snap && snap.locks && snap.locks[m]);
 const iAmOwner = () => !!(snap && user && snap.household.ownerUid === user.uid);
+// Access control (owner-based). What the owner allows this person: 'off' (hidden), 'view' or 'edit'. The rules enforce it; the screen only follows.
+const meMember = () => (snap && user ? snap.members.find(m => m.uid === user.uid) || null : null);
+const lvl = m => levelOf(meMember(), m, iAmOwner());
+const billLvl = cat => lvl(moduleOfBill(cat));
+const visibleBills = () => CATEGORIES.filter(c => billLvl(c) !== 'off');
+function applyScreens() {
+  if (!window.setAllowedScreens) return;
+  window.setAllowedScreens(snap && user ? visibleScreens(meMember(), iAmOwner()) : null);
+}
+function globalNotice(msg) {
+  let n = document.getElementById('accessNotice');
+  if (!n) { n = document.createElement('div'); n.id = 'accessNotice'; n.className = 'access-notice'; n.setAttribute('role', 'status'); n.setAttribute('aria-live', 'polite'); document.body.appendChild(n); }
+  n.textContent = msg; n.hidden = false; clearTimeout(n._t); n._t = setTimeout(() => { n.hidden = true; }, 6000);
+}
+window.addEventListener('screen-denied', () => globalNotice('That section is not available to you. Ask the household owner for access.'));
 const initials = n => (n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const timeAgo = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; return new Date(t).toLocaleDateString('en-IN'); };
 const $ = (sel, el = root) => el.querySelector(sel);
@@ -108,11 +124,15 @@ function householdHtml() {
         <div class="hh-field"><label for="hhsLocale">Number format</label><select id="hhsLocale">${opts(LOCALES)}</select></div>
         <div class="hh-field"><label for="hhsSplit">New entries are split between</label><select id="hhsSplit"><option value="everyone">Everyone</option><option value="payer">Only the payer (tick people yourself)</option></select></div>
         <div class="hh-err" id="hhsErr" role="alert"></div><button class="hh-btn small" id="hhsSave" type="button">Save settings</button></details>
+      <details id="hhAccess" hidden><summary>Who can see what (owner)</summary>
+        <p class="hh-note">Choose, for each roommate, what they can see or change. Changes reach their phone within a second. Hidden means the section disappears for them and the server refuses their requests. Your own food is hidden from roommates unless you allow it.</p>
+        <div id="hhAccessBody"></div><div class="hh-err" id="hhAccessErr" role="alert"></div></details>
       <details id="hhRoles"><summary>What can each role do?</summary>
         <ul class="hh-roles">
           <li><strong>Owner</strong>: invites and removes roommates, hands the household to someone else, locks and unlocks months, changes household settings, and can edit or delete anyone's entries.</li>
           <li><strong>Member</strong>: adds food and bills, edits or deletes their own food entries, sees everyone's shares and the settle-up, and can leave at any time.</li>
-          <li>Everyone in a household sees the same amounts. Nobody outside it sees anything.</li>
+          <li>The owner decides, for each roommate, which of Food, Rent, Water, Electricity and Internet they can see or change. By default a new roommate sees the home bills but not the owner's food.</li>
+          <li>Nobody outside the household sees anything.</li>
         </ul></details>
       <details id="hhFeedback"><summary>Send feedback</summary>
         <p class="hh-note">Tell us how roles and splits work for your household. Please don't include names, amounts or contact details. One note per topic per month; sending again replaces it.</p>
@@ -290,7 +310,9 @@ function wireHousehold() {
   });
 }
 function paintTabs() {
-  $$('.hh-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === tab)));
+  const vis = { food: lvl('food') !== 'off', bills: visibleBills().length > 0, settle: true };
+  if (!vis[tab]) tab = vis.food ? 'food' : vis.bills ? 'bills' : 'settle';
+  $$('.hh-tab').forEach(b => { b.hidden = !vis[b.dataset.t]; b.setAttribute('aria-selected', String(b.dataset.t === tab)); });
   $$('.hh-panel').forEach(p => { p.hidden = p.dataset.t !== tab; });
 }
 
@@ -308,7 +330,7 @@ function update() {
   paintFood();
   CATEGORIES.forEach(syncBillCard);
   paintBillsTotal();
-  paintLock(); paintSettings(); paintLabels();
+  paintLock(); paintSettings(); paintLabels(); paintAccessPanel(); applyScreens();
   if (tab === 'settle') paintSettle();
 }
 
@@ -350,7 +372,20 @@ function paintLock() {
     if (!locked && !confirm('Lock ' + m + '? Nobody can add or change food or bills for that month until you unlock it.')) return;
     try { await store.setMonthLocked(hid, m, !locked); } catch (e) { $('#hhMemberErr').textContent = errText(e); }
   };
-  $$('#foodForm input, #foodForm select, #foodForm button, #panel-food li button, .hh-bill input, .hh-bill select, .hh-bill [data-f=save]').forEach(x => { x.disabled = locked; });
+  // A locked month or a view-only setting switches editing off. Hidden bills are removed from view altogether.
+  const foodEdit = lvl('food') === 'edit';
+  $$('#foodForm input, #foodForm select, #foodForm button, #panel-food li button').forEach(x => { x.disabled = locked || !foodEdit; });
+  $('#foodForm').hidden = !foodEdit;
+  $$('.hh-bill').forEach(card => {
+    const l = billLvl(card.dataset.cat); card.hidden = l === 'off';
+    $$('input, select, [data-f=save]', card).forEach(x => { x.disabled = locked || l !== 'edit'; });
+    let note = $('[data-f=viewnote]', card);
+    if (!note) { note = document.createElement('div'); note.className = 'hh-note'; note.setAttribute('data-f', 'viewnote'); card.insertBefore(note, card.children[1]); }
+    note.textContent = l === 'view' ? 'View only: the owner has not given you permission to change this.' : ''; note.hidden = l !== 'view';
+  });
+  const fh = $('#foodViewNote');
+  if (!fh && !foodEdit && lvl('food') === 'view') { const n = document.createElement('p'); n.id = 'foodViewNote'; n.className = 'hh-note'; n.textContent = 'View only: the owner has not given you permission to change food entries.'; $('#panel-food').insertBefore(n, $('#panel-food').children[1]); }
+  else if (fh && foodEdit) fh.remove();
 }
 function paintSettings() {
   const box = $('#hhSettings'); if (!box) return;
@@ -363,6 +398,27 @@ function paintSettings() {
 function paintLabels() {
   const h = $('#bh-act'); if (h) h.textContent = LABELS.act;
   const b = $('.hh-bill[data-cat=act] [data-f=save]'); if (b) b.textContent = 'Save ' + LABELS.act.split(' (')[0];
+}
+
+// Owner only: one row of selectors per roommate. Each change is saved at once and reaches that person's devices live.
+let accessSig = '';
+function paintAccessPanel() {
+  const box = $('#hhAccess'); if (!box) return;
+  box.hidden = !iAmOwner(); if (!iAmOwner()) return;
+  const tenants = activeMembers().filter(m => m.role !== 'owner');
+  const sig = tenants.map(m => m.uid + ':' + JSON.stringify(normalizeModules(m.modules)) + ':' + m.displayName).join('|');
+  if (sig === accessSig) return; accessSig = sig;
+  const body = $('#hhAccessBody');
+  if (!tenants.length) { body.innerHTML = '<p class="hh-note">No roommates yet. Use Add roommate above; you choose what they can access before sending the link.</p>'; return; }
+  const label = { off: 'Hidden', view: 'View only', edit: 'Can edit' };
+  body.innerHTML = tenants.map(m => { const cur = normalizeModules(m.modules);
+    return `<fieldset class="hh-access" data-uid="${esc(m.uid)}"><legend>${esc(m.displayName)}</legend>${MODULES.map(k =>
+      `<label class="hh-acc-row"><span>${MODULE_LABELS[k]}</span><select data-mod="${k}" aria-label="${esc(MODULE_LABELS[k])} access for ${esc(m.displayName)}">${['off', 'view', 'edit'].map(l => `<option value="${l}" ${cur[k] === l ? 'selected' : ''}>${label[l]}</option>`).join('')}</select></label>`).join('')}</fieldset>`; }).join('');
+  $$('#hhAccessBody fieldset').forEach(fs => $$('select', fs).forEach(sel => { sel.onchange = async () => {
+    const next = {}; $$('select', fs).forEach(x => { next[x.dataset.mod] = x.value; });
+    try { await store.setMemberModules(hid, fs.dataset.uid, next); $('#hhAccessErr').textContent = ''; toast('Access updated for ' + nameOf(fs.dataset.uid)); }
+    catch (e) { $('#hhAccessErr').textContent = errText(e); accessSig = ''; update(); }
+  }; }));
 }
 
 function paintMembers() {
@@ -383,10 +439,10 @@ function paintMembers() {
   const area = $('#hhInviteArea');
   if (iAmOwner() && !area.dataset.ready) {
     area.dataset.ready = '1';
-    area.innerHTML = `<button class="hh-btn small" id="hhAddRoommate" type="button" style="margin-top:10px">Add roommate</button><div id="hhInviteOut"></div>`;
+    area.innerHTML = `<div class="hh-field" style="margin-top:10px"><label for="hhInvitePreset">New roommate can access</label><select id="hhInvitePreset"><option value="bills-only">Home bills only (your food stays private)</option><option value="view-only">View home bills only</option><option value="everything">Everything, including food</option></select></div><button class="hh-btn small" id="hhAddRoommate" type="button">Add roommate</button><div id="hhInviteOut"></div>`;
     $('#hhAddRoommate').onclick = async () => {
       try {
-        const code = await store.createInvite(hid);
+        const code = await store.createInvite(hid, PRESETS[$('#hhInvitePreset').value] || PRESETS['bills-only']);
         const link = location.origin + location.pathname + '?join=' + hid + '.' + code;
         $('#hhInviteOut').innerHTML = `<div class="hh-invite"><input id="hhInviteLink" readonly value="${esc(link)}" aria-label="Invite link"><button class="hh-btn small" id="hhCopy" type="button">Copy</button></div><p class="hh-note">Single-use link, valid for 48 hours. Send it only to the person you are inviting.</p>`;
         $('#hhCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Invite link copied'); } catch (e) { $('#hhInviteLink').select(); toast('Press Ctrl+C to copy'); } };
@@ -423,7 +479,7 @@ function paintFood() {
   if (!$('#fDate').value) resetFoodForm();
   const total = items.reduce((a, f) => a + f.amountPaise, 0);
   $('#foodTotal').textContent = fmt(total);
-  const canEdit = f => user && (f.createdBy === user.uid || iAmOwner());
+  const canEdit = f => user && lvl('food') === 'edit' && (f.createdBy === user.uid || iAmOwner());
   $('#foodList').innerHTML = items.length ? items.map(f =>
     `<li><span><strong>${esc(f.note || 'Food')}</strong><br><span class="meta">${esc(f.date)} &middot; paid by ${esc(nameOf(f.paidBy))} &middot; split ${f.participants.length} way${f.participants.length === 1 ? '' : 's'}${f.weights ? ' (weighted)' : ''}</span></span>
       <span><strong>${fmt(f.amountPaise)}</strong></span>
@@ -568,20 +624,23 @@ function paintBillsTotal() { $('#billsTotal').textContent = fmt(billItems().redu
 
 // ---------- settle up ----------
 function paintSettle() {
-  const food = ledger(foodItems().map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants, weights: f.weights })));
+  const showFood = lvl('food') !== 'off';
+  const food = showFood ? ledger(foodItems().map(f => ({ amountPaise: f.amountPaise, paidBy: f.paidBy, participants: f.participants, weights: f.weights }))) : {};
   const bills = ledger(billItems());
   const both = mergeLedgers(food, bills);
   const steps = suggestSettlements(both);
   $('#panel-settle').innerHTML = `<div class="hh-panel-title"><h4>Settle up for ${esc(curMonth())}</h4></div>
     <div class="hh-card"><h4>Who pays whom</h4>${steps.length ? '<ul class="hh-list">' + steps.map(s => `<li><span>${esc(nameOf(s.from))} pays ${esc(nameOf(s.to))}</span><strong>${fmt(s.amountPaise)}</strong></li>`).join('') + '</ul>' : '<p class="meta">Everyone is settled for this month.</p>'}</div>
-    <div class="hh-card" style="margin-top:12px">${ledgerTable('Food only', food) || '<p class="meta">No food expenses.</p>'}${ledgerTable('Home bills only', bills) || ''}${ledgerTable('Combined', both)}</div>
-    <p class="hh-note">Food and home bills are split separately, then added together for the final position.</p>`;
+    <div class="hh-card" style="margin-top:12px">${showFood ? (ledgerTable('Food only', food) || '<p class="meta">No food expenses.</p>') : ''}${ledgerTable('Home bills only', bills) || ''}${showFood ? ledgerTable('Combined', both) : ''}</div>
+    <p class="hh-note">${showFood ? 'Food and home bills are split separately, then added together for the final position.' : 'Only the home bills you can see are included.'}</p>`;
 }
 
 // ---------- change notices from other devices ----------
 function announce(prev, next) {
   if (!prev || !user) return;
   const name = uid => { const m = next.members.find(x => x.uid === uid); return m ? m.displayName : 'Someone'; };
+  const pm = prev.members.find(x => x.uid === user.uid), nm = next.members.find(x => x.uid === user.uid);
+  if (pm && nm && next.household.ownerUid !== user.uid && JSON.stringify(normalizeModules(pm.modules)) !== JSON.stringify(normalizeModules(nm.modules))) globalNotice('The owner changed your access. Your menu has been updated.');
   prev.members.length && next.members.filter(m => m.status === 'active' && !prev.members.some(p => p.uid === m.uid && p.status === 'active')).forEach(m => { if (m.uid !== user.uid) toast(m.displayName + ' joined the household'); });
   next.food.forEach(f => {
     const old = prev.food.find(x => x.id === f.id);
@@ -599,11 +658,11 @@ function announce(prev, next) {
 function startSubscription() {
   if (unsub) unsub();
   const monthChanged = subMonth !== null && subMonth !== curMonth();
-  subMonth = curMonth(); lastSig = '';
+  subMonth = curMonth(); lastSig = ''; accessSig = '';
   if (monthChanged && screen === 'household' && $('#fDate')) { editing = null; resetFoodForm(); }
   CATEGORIES.forEach(c => { dirty[c] = false; });
   unsub = store.subscribe(hid, [subMonth, prevMonthKey(subMonth)], s => {
-    if (!s) { snap = null; if (screen === 'household') { hid = null; if (unsub) unsub(); unsub = null; setScreen('setup'); const e = $('#hhErr'); if (e) e.textContent = 'You are no longer a member of that household.'; } return; }
+    if (!s) { snap = null; applyScreens(); if (screen === 'household') { hid = null; if (unsub) unsub(); unsub = null; setScreen('setup'); const e = $('#hhErr'); if (e) e.textContent = 'You are no longer a member of that household.'; } return; }
     const prev = snap; snap = s; announce(prev, s);
     if (screen !== 'household') setScreen('household'); else update();
   }, s => { status = s; paintStatus(); });
@@ -612,7 +671,7 @@ function startSubscription() {
 async function afterAuth() {
   if (unsub) { unsub(); unsub = null; }
   snap = null; editing = null;
-  if (!user) { hid = null; setScreen('signin'); return; }
+  if (!user) { hid = null; applyScreens(); setScreen('signin'); return; }
   setScreen('loading');
   try { hid = await store.getMyHouseholdId(); } catch (e) { hid = null; }
   const pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
