@@ -50,6 +50,7 @@ const visibleBills = () => CATEGORIES.filter(c => billLvl(c) !== 'off');
 function applyScreens() {
   publishConfig(); paintAppSettings();
   if (!window.setAllowedScreens) return;
+  if (window.setMenuSubtitle) window.setMenuSubtitle(snap && user ? snap.household.name + ' · ' + (iAmOwner() ? 'Owner' : 'Member') : '');
   window.setAllowedScreens(snap && user ? visibleScreens(meMember(), iAmOwner(), snap.app) : null);
 }
 function globalNotice(msg) {

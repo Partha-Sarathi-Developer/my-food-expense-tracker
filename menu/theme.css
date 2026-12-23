@@ -18,7 +18,7 @@ body{background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;t
 .page-head{margin:0 0 18px}
 .page-head h1{margin:0;padding:14px 18px;border-radius:18px 18px 0 0;color:#fff;font-size:clamp(20px,5vw,26px);line-height:1.2;background:linear-gradient(135deg,var(--primary) 0%,var(--primary-end) 100%)}
 .page-head p{margin:0;padding:10px 18px 12px;border-radius:0 0 18px 18px;background:#fff;border:1px solid var(--border);border-top:0;color:var(--muted);font-size:14px;box-shadow:var(--shadow)}
-body:not([data-screen="home"]) .controls{position:sticky;top:0;z-index:30;margin:0 -16px 16px;padding:10px 16px;gap:10px;flex-wrap:nowrap;background:rgba(244,247,245,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+body:not([data-screen="home"]) .controls{position:sticky;top:var(--topbar-h,0px);z-index:30;margin:0 -16px 16px;padding:10px 16px;gap:10px;flex-wrap:nowrap;background:rgba(244,247,245,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
 body:not([data-screen="home"]) .controls #statusBadge{display:none}
 body:not([data-screen="home"]) .controls select{min-width:0}
 @media(max-width:500px){body:not([data-screen="home"]) .controls{margin-left:-10px;margin-right:-10px;padding-left:10px;padding-right:10px}.app>h1{padding:16px 16px 14px}.app>.subtitle{padding:10px 16px 12px}}
@@ -50,9 +50,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .bills-warn,#mealSync[data-state="busy"]{background:var(--accent-bg);color:var(--accent-text);border-color:#f1d9a6}
 .status-badge{border-radius:999px}
 
-/* Bottom menu */
+/* Top bar and side menu */
 .menu-bar{background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.menu-link[aria-current="page"]{background:var(--mint);color:var(--primary-dark);box-shadow:inset 0 -3px 0 var(--primary)}
+.menu-link[aria-current="page"]{background:var(--mint);color:var(--primary-dark);box-shadow:inset 3px 0 0 var(--primary)}
 
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
@@ -94,8 +94,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 @media(min-width:900px){.dash-kpis{grid-template-columns:repeat(6,1fr)}.dash-kpi.main{grid-column:span 2}}
 
 /* Access control */
-.access-notice { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 420px); background: #19734a; color: #f2fbf6; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
-@media(max-width:680px){ .access-notice { bottom: calc(116px + env(safe-area-inset-bottom)); } }
+.access-notice { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 420px); background: #19734a; color: #f2fbf6; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 .access-notice[hidden] { display: none; }
 .hh-access { border: 1px solid #cfe5d8; border-radius: 10px; margin: 8px 0; padding: 6px 10px 10px; }
 .hh-access legend { font-weight: 700; padding: 0 6px; }

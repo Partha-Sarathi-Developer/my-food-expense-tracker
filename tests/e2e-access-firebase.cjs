@@ -3,6 +3,7 @@
 // follows live. Then the tenant's own ID token is used for direct REST calls, to prove the server refuses what the UI hides.
 // Needs: site on http://localhost:8765/, playwright-core, Java 17+. Run: npm run test:access
 const { chromium } = require('playwright-core');
+const { clickMenu, menuHas } = require('./menu-helper.cjs');
 const URL = process.env.BASE || 'http://localhost:8765/';
 const P = 'roomate-expenses-3f5b4';
 const FS = `http://127.0.0.1:8181/v1/projects/${P}/databases/(default)/documents`;
@@ -38,7 +39,7 @@ async function setAccess(o, who, mod, level) {
   if (!(await o.locator('#hhAccessBody').isVisible())) await o.click('#hhAccess summary');
   await o.locator('fieldset.hh-access:has(legend:text("' + who + '")) select[data-mod=' + mod + ']').selectOption(level);
 }
-const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVisible();
+const menuVisible = menuHas;
 
 (async () => {
   await clearEmulators();
@@ -90,8 +91,8 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
 
   console.log('== live changes: owner turns food on, tenant follows with no reload');
   await setAccess(O, 'Ravi', 'food', 'view');
-  ck('LIVE: Food menu appears on the tenant device', await until(T, () => document.querySelector('a.menu-link[href="#food"]').offsetParent !== null));
-  await T.click('a.menu-link[href="#household"]');
+  ck('LIVE: Food menu appears on the tenant device', await until(T, () => !document.querySelector('a.menu-link[href="#food"]').parentElement.hidden));
+  await clickMenu(T, 'household');
   ck('LIVE: tenant now sees the owner food entry', await until(T, () => { const t = document.getElementById('tab-food'); if (t && t.offsetParent) t.click(); return /Owner groceries/.test(document.getElementById('foodList').innerText); }));
   ck('LIVE: food is view only (form hidden)', await T.locator('#foodForm').isHidden());
   const fe2 = await rest(tk.token, 'GET', `households/${hidv}/foodEntries`); ck('REST: with "view" the tenant can read food', fe2.status === 200, 'HTTP ' + fe2.status);
@@ -99,7 +100,7 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
   ck('REST: with "view" the tenant still cannot write food', mk2.status === 403, 'HTTP ' + mk2.status);
 
   console.log('== live revoke while the tenant is on the Food screen');
-  await T.click('a.menu-link[href="#food"]');
+  await clickMenu(T, 'food');
   await setAccess(O, 'Ravi', 'food', 'off');
   ck('LIVE: tenant is moved off the Food screen', await until(T, () => document.body.getAttribute('data-screen') === 'home'));
   ck('LIVE: tenant household keeps working (not blanked by the refusal)', await T.evaluate(() => !!document.getElementById('hhMembers') && document.getElementById('hhMembers').innerText.includes('Olive')));
@@ -107,14 +108,14 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
 
   console.log('== one bill hidden, others unaffected');
   await setAccess(O, 'Ravi', 'electricity', 'off');
-  ck('LIVE: electricity menu item gone for tenant', await until(T, () => document.querySelector('a.menu-link[href="#electricity"]').offsetParent === null));
+  ck('LIVE: electricity menu item gone for tenant', await until(T, () => document.querySelector('a.menu-link[href="#electricity"]').parentElement.hidden));
   const m = new Date().toISOString().slice(0, 7);
   const el = await rest(tk.token, 'GET', `households/${hidv}/months/${m}/bills/electricity`); ck('REST: electricity bill refused', el.status === 403, 'HTTP ' + el.status);
   const rt = await rest(tk.token, 'GET', `households/${hidv}/months/${m}/bills/rent`); ck('REST: rent bill still readable', rt.status === 200, 'HTTP ' + rt.status);
   ck('tenant rent card still shows the saved amount', await T.evaluate(() => { const c = document.querySelector('.hh-bill[data-cat=rent]'); return !!c && /9,?000/.test(c.querySelector('[data-f=amount]').innerText); }));
 
   console.log('== owner Settings in the real backend');
-  await O.locator('a.menu-link[href="#settings"]').click(); await O.click('[data-as=fields]');
+  await clickMenu(O, 'settings'); await O.click('[data-as=fields]');
   const fld = (k, part) => O.locator('#asFields fieldset[data-key=' + k + '] [data-part=' + part + ']');
   await fld('water', 'name').fill('Tank water'); await fld('water', 'amount').fill('450'); await O.click('#asFields button[type=submit]');
   ck('settings saved through the real rules', await until(O, () => /Saved/.test(document.querySelector('#asMsg').textContent)));
@@ -127,7 +128,7 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
   ck('REST: tenant cannot write settings', w.status === 403, 'HTTP ' + w.status);
   await O.locator('[data-menu=rent]').check();
   ck('LIVE: switched back on', await until(T, () => !document.querySelector('a.menu-link[href="#rent"]').parentElement.hidden));
-  await O.locator('a.menu-link[href="#household"]').click();
+  await clickMenu(O, 'household');
 
   console.log('== tenant removed by the owner');
   await O.click('[data-remove]'); 

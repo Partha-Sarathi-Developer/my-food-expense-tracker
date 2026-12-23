@@ -2,6 +2,7 @@
 // old #history link, working "Go to section" links, month switching, phone and desktop widths.
 // Needs the site at http://localhost:8765/ and `npm i playwright-core`.  Run: node tests/e2e-dashboard.cjs
 const { chromium } = require('playwright-core');
+const { clickMenu } = require('./menu-helper.cjs');
 const fs = require('fs');
 const URL = 'http://localhost:8765/';
 let pass = 0, fail = 0;
@@ -22,13 +23,13 @@ const BILLS = { '2026-11': { electricity: { billAmount: 1200, prevReading: 100, 
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   const vis = sel => p.locator(sel).first().isVisible();
   const txt = sel => p.locator(sel).first().innerText();
-  const go = async id => { await p.click('a[href="#' + id + '"]'); await p.waitForTimeout(150); };
+  const go = async id => { await clickMenu(p, id); await p.waitForTimeout(150); };
 
   await p.goto(URL); await p.waitForSelector('.menu-bar');
   await p.evaluate(() => { monthSelect.value = '2026-12'; render(); });
 
   console.log('== menu: History moved into Food');
-  const labels = await p.locator('.menu-link:visible').allInnerTexts();
+  const labels = await p.locator('li:not([hidden]) > .menu-link').allTextContents();
   ck('7 menu items, no History item', labels.length === 7 && !labels.some(l => /history/i.test(l)), labels.map(l => l.trim().split('\n').pop()).join(', '));
 
   console.log('== Food screen now holds the week view, monthly table and Month History');
@@ -44,7 +45,7 @@ const BILLS = { '2026-11': { electricity: { billAmount: 1200, prevReading: 100, 
   console.log('== old #history link still works');
   await p.goto(URL + '#history'); await p.waitForSelector('.menu-bar');
   ck('#history opens Food with Month History in view', await vis('#historySection') && await vis('#weekView'));
-  ck('Food is highlighted in the menu', (await p.locator('.menu-link[aria-current="page"]').innerText()).includes('Food'));
+  ck('Food is highlighted in the menu', (await p.locator('.menu-link[aria-current="page"]').textContent()).includes('Food'));
   const hb = await p.locator('#historySection').boundingBox();
   ck('Month History is scrolled into view', hb && hb.y < 812, hb && 'y=' + Math.round(hb.y));
   await p.evaluate(() => { monthSelect.value = '2026-12'; render(); });

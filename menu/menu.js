@@ -32,6 +32,7 @@
   window.setAllowedScreens = list => {
     allowed = Array.isArray(list) ? list.slice() : null;
     links.forEach((a, key) => { a.parentElement.hidden = !isAllowed(key); });
+    groups.forEach(g => { g.box.hidden = !g.ids.some(isAllowed); });
     if (active && !isAllowed(active)) { const was = active; show('home', true); window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: was } })); }
     window.dispatchEvent(new CustomEvent('access-change'));
     if (typeof render === 'function') render();      // redraw the Home dashboard without hidden figures
@@ -44,6 +45,7 @@
     document.body.setAttribute('data-screen', id);
     const meta = SCREENS.find(s => s.id === id) || {};
     const t = document.getElementById('screenTitle'); if (t) t.textContent = meta.title || '';
+    if (topTitle) topTitle.textContent = meta.label || 'TenantTrack';
     const ph = document.getElementById('pageHeadTitle'), pd = document.getElementById('pageHeadDesc');
     if (ph) ph.textContent = meta.title || '';
     if (pd) pd.textContent = meta.desc || '';
@@ -67,30 +69,79 @@
   }
   window.showScreen = id => go(id, true);
 
-  function buildMenu() {
-    const nav = document.createElement('nav');
-    nav.className = 'menu-bar';
-    nav.setAttribute('aria-label', 'Main menu');
-    const ul = document.createElement('ul');
-    ul.className = 'menu-list';
-    SCREENS.forEach(s => {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.className = 'menu-link';
-      a.href = '#' + s.id;
-      const ico = document.createElement('span');
-      ico.className = 'menu-ico'; ico.setAttribute('aria-hidden', 'true'); ico.textContent = s.ico;
-      const txt = document.createElement('span');
-      txt.textContent = s.label;
-      a.append(ico, txt);
-      a.addEventListener('click', ev => { ev.preventDefault(); show(s.id, true); });
-      links.set(s.id, a);
-      li.hidden = !isAllowed(s.id);
-      li.appendChild(a); ul.appendChild(li);
-    });
-    nav.appendChild(ul);
-    document.body.appendChild(nav);
+  // ---- Menu: a top bar with a button that opens a grouped side drawer ------
+  const GROUPS = [['Daily', ['home', 'food']], ['Bills', ['rent', 'electricity', 'act', 'other']], ['Manage', ['household', 'settings']]];
+  const groups = [];
+  let drawer, backdrop, opener, topTitle, subtitle;
+
+  const isOpen = () => drawer.classList.contains('open');
+  // Everything behind the open drawer is made inert, so focus and screen readers stay inside it.
+  function setBackground(inert) {
+    [document.querySelector('.app'), opener.parentElement].forEach(n => { if (n) n.inert = inert; });
   }
+  function openMenu() {
+    drawer.classList.add('open'); backdrop.hidden = false; opener.setAttribute('aria-expanded', 'true');
+    document.body.classList.add('menu-open'); setBackground(true);
+    const target = drawer.querySelector('li:not([hidden]) > .menu-link[aria-current="page"]') || drawer.querySelector('li:not([hidden]) > .menu-link');
+    if (target) target.focus();
+  }
+  function closeMenu(returnFocus) {
+    if (!isOpen()) return;
+    drawer.classList.remove('open'); backdrop.hidden = true; opener.setAttribute('aria-expanded', 'false');
+    document.body.classList.remove('menu-open'); setBackground(false);
+    if (returnFocus) opener.focus();
+  }
+
+  function menuItem(s) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.className = 'menu-link';
+    a.href = '#' + s.id;
+    const ico = el('span', 'menu-ico', s.ico); ico.setAttribute('aria-hidden', 'true');
+    a.append(ico, el('span', null, s.label));
+    a.addEventListener('click', ev => { ev.preventDefault(); closeMenu(true); show(s.id, true); });
+    links.set(s.id, a);
+    li.hidden = !isAllowed(s.id);
+    li.appendChild(a);
+    return li;
+  }
+
+  function buildMenu() {
+    const bar = el('header', 'menu-bar');
+    opener = el('button', 'menu-btn', '☰');
+    opener.type = 'button'; opener.id = 'menuButton';
+    opener.setAttribute('aria-label', 'Open menu');
+    opener.setAttribute('aria-expanded', 'false');
+    opener.setAttribute('aria-controls', 'mainMenu');
+    opener.addEventListener('click', openMenu);
+    topTitle = el('span', 'menu-title', 'TenantTrack');
+    bar.append(opener, topTitle);
+
+    backdrop = el('div', 'menu-backdrop'); backdrop.hidden = true;
+    backdrop.addEventListener('click', () => closeMenu(true));
+
+    drawer = el('nav', 'menu-drawer'); drawer.id = 'mainMenu';
+    drawer.setAttribute('aria-label', 'Main menu');
+    const head = el('div', 'menu-head');
+    subtitle = el('span', 'menu-sub', 'Personal tracker');
+    head.append(el('strong', null, 'TenantTrack'), subtitle);
+    drawer.appendChild(head);
+    GROUPS.forEach(([name, ids]) => {
+      const box = el('div', 'menu-group');
+      const ul = el('ul', 'menu-list');
+      ids.forEach(id => ul.appendChild(menuItem(SCREENS.find(s => s.id === id))));
+      box.append(el('h2', null, name), ul);
+      box.hidden = !ids.some(isAllowed);
+      groups.push({ box, ids });
+      drawer.appendChild(box);
+    });
+
+    document.body.prepend(bar);
+    document.body.append(backdrop, drawer);
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenu(true); });
+  }
+  // The household code names the household and the person's role under the app name.
+  window.setMenuSubtitle = text => { if (subtitle) subtitle.textContent = text || 'Personal tracker'; };
 
   // ---- Food Expense: Monday..Sunday ---------------------------------------
   let anchor = new Date();
@@ -191,6 +242,7 @@
   go(IDS.indexOf(fromHash) >= 0 || ALIAS[fromHash] ? fromHash : (joining ? 'household' : 'home'), false);
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
+    closeMenu(false);
     if (ALIAS[id]) go(id, false); else if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
   });
   renderWeek();

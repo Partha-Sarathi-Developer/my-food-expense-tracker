@@ -6,6 +6,7 @@
 //   npx firebase emulators:start --only auth,firestore --project roomate-expenses-3f5b4
 // Run:  node tests/e2e-meals-sync.cjs
 const { chromium } = require('playwright-core');
+const { clickMenu } = require('./menu-helper.cjs');
 
 const URL = 'http://localhost:8765/';
 const P = 'roomate-expenses-3f5b4';
@@ -44,14 +45,14 @@ async function newPage(ctx, errs, name) {
   return p;
 }
 async function signIn(p, email, name) {
-  await p.click('a[href="#household"]'); await p.waitForSelector('#hhSignIn');
+  await clickMenu(p, 'household'); await p.waitForSelector('#hhSignIn');
   const [pop] = await Promise.all([p.waitForEvent('popup'), p.click('#hhSignIn')]);
   await pop.waitForLoadState('domcontentloaded');
   const existing = pop.getByText(email, { exact: false });
   await pop.waitForTimeout(600);
   if (await existing.count()) await existing.first().click();
   else { await pop.click('text=Add new account'); await pop.fill('#email-input', email); await pop.fill('#display-name-input', name); await pop.click('#sign-in'); }
-  await p.click('a[href="#food"]');
+  await clickMenu(p, 'food');
 }
 const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', firestorePort: 8181, authPort: 9099 }; };
 

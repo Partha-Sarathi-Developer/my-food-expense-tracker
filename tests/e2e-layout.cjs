@@ -2,6 +2,7 @@
 // the Food screen, and measured text contrast. Needs the site at http://localhost:8765/ and `npm i playwright-core`.
 // Run:  node tests/e2e-layout.cjs      Screenshots go to screenshots/ (git-ignored).
 const { chromium } = require('playwright-core');
+const { clickMenu } = require('./menu-helper.cjs');
 const fs = require('fs');
 const URL = 'http://localhost:8765/';
 let pass = 0, fail = 0;
@@ -21,7 +22,7 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(URL); await p.waitForSelector('.menu-bar');
   const vis = sel => p.locator(sel).first().isVisible();
-  const go = async id => { await p.click('a[href="#' + id + '"]'); await p.waitForTimeout(150); };
+  const go = async id => { await clickMenu(p, id); await p.waitForTimeout(150); };
 
   console.log('== title block: Home only');
   ck('Home shows the big title and subtitle', await vis('.app > h1') && await vis('.subtitle'));
@@ -39,7 +40,8 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   console.log('== slim bar stays on screen while scrolling');
   await go('food'); await p.evaluate(() => window.scrollTo(0, 400)); await p.waitForTimeout(150);
   const bar = await p.locator('.controls').boundingBox();
-  ck('top bar sticks to the top', bar && bar.y >= -1 && bar.y <= 2, bar && 'y=' + Math.round(bar.y));
+  const top = await p.locator('.menu-bar').boundingBox();
+  ck('month bar sticks just under the menu bar', bar && top.y === 0 && Math.abs(bar.y - (top.y + top.height)) <= 2, bar && 'y=' + Math.round(bar.y) + ' menu bar=' + Math.round(top.height));
   ck('slim bar is compact (under 70px)', bar && bar.height < 70, bar && 'h=' + Math.round(bar.height));
   await p.evaluate(() => window.scrollTo(0, 0));
 
@@ -77,7 +79,7 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   await go('food');
   const dl = await p.evaluate(() => { const e = document.querySelector('.dl-pill'); return [getComputedStyle(e).color, '#1d8055']; });
   ck('Download pill text on its lightest green', ratio(dl[0], hex(dl[1])) >= 4.5, ratio(dl[0], hex(dl[1])).toFixed(2) + ':1');
-  const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-link, .dl-pill, #month')).filter(e => !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-btn, .menu-link, .dl-pill, #month')).filter(e => !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
   ck('tap targets are at least 44px', tap.every(v => v >= 44), 'smallest ' + Math.round(Math.min(...tap)) + 'px');
 
   console.log('== screenshots');
