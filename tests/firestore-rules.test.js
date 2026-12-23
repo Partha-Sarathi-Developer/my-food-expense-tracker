@@ -971,3 +971,53 @@ test('weights: an entry that already holds bad weights can still be deleted by d
   const { weights, ...clean } = gone;          // what store-firebase deleteFood writes
   await assertSucceeds(setDoc(ref, clean));
 });
+
+// ---- Your own bill columns and menu name: users/{uid}/billColumns, billAmounts, prefs ---------------------
+const COL = 'cabc123defg';
+const column = (o = {}) => ({ name: 'Maintenance', order: 1, hidden: false, every: { '2026-12': 50000 }, updatedAt: serverTimestamp(), ...o });
+const mine = (uid, list, id) => doc(as(uid), 'users', uid, list, id);
+
+test('own columns: you can write, change and read your own', async () => {
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), column()));
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), column({ hidden: true, every: { '2026-12': null } })));
+  await assertSucceeds(setDoc(mine('alice', 'billAmounts', '2026-12_' + COL), { paise: 1250, updatedAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(mine('alice', 'billAmounts', '2026-12_' + COL), { paise: null, updatedAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(mine('alice', 'prefs', 'app'), { actName: 'Airtel', updatedAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(mine('alice', 'prefs', 'app'), { actName: '', updatedAt: serverTimestamp() }));
+  await assertSucceeds(getDocs(collection(as('alice'), 'users', 'alice', 'billColumns')));
+});
+
+test('own columns: nobody else can read or write them, not even the household owner', async () => {
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), column()));
+  for (const who of ['owner', 'zed', null]) {
+    for (const list of ['billColumns', 'billAmounts', 'prefs']) await assertFails(getDocs(collection(as(who), 'users', 'alice', list)));
+    await assertFails(setDoc(doc(as(who), 'users', 'alice', 'billColumns', COL), column()));
+    await assertFails(setDoc(doc(as(who), 'users', 'alice', 'prefs', 'app'), { actName: 'x', updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(as(who), 'users', 'alice', 'billColumns', COL)));
+  }
+});
+
+test('own columns: malformed documents are refused', async () => {
+  for (const bad of [{ name: '' }, { name: 'x'.repeat(31) }, { name: 5 }, { order: -1 }, { order: 1.5 }, { hidden: 'no' }, { every: 5 }, { extra: 1 }, { updatedAt: Timestamp.fromMillis(0) }]) {
+    await assertFails(setDoc(mine('alice', 'billColumns', COL), column(bad)));
+  }
+  await assertFails(setDoc(mine('alice', 'billColumns', 'Bad id'), column()));
+  for (const paise of [-1, 1.5, '5', 1000000001]) await assertFails(setDoc(mine('alice', 'billAmounts', '2026-12_' + COL), { paise, updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(mine('alice', 'billAmounts', '2026-13_' + COL), { paise: 1, updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(mine('alice', 'prefs', 'other'), { actName: 'x', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(mine('alice', 'prefs', 'app'), { actName: 'x'.repeat(31), updatedAt: serverTimestamp() }));
+});
+
+test('own columns: one part can be changed without touching the rest; a column that is not there cannot be made from a part', async () => {
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), column()));
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), { every: { '2027-01': 700 }, updatedAt: serverTimestamp() }, { merge: true }));
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), { name: 'Society', updatedAt: serverTimestamp() }, { merge: true }));
+  const d = (await getDoc(mine('alice', 'billColumns', COL))).data();
+  assert.deepEqual([d.name, d.every['2026-12'], d.every['2027-01']], ['Society', 50000, 700]);
+  await assertFails(setDoc(mine('alice', 'billColumns', 'cabsent0000'), { name: 'Part', updatedAt: serverTimestamp() }, { merge: true }));
+});
+
+test('own columns: their owner can delete them (delete my account)', async () => {
+  await assertSucceeds(setDoc(mine('alice', 'billColumns', COL), column()));
+  await assertSucceeds(deleteDoc(mine('alice', 'billColumns', COL)));
+});

@@ -30,7 +30,7 @@ const BILLS = { '2026-11': { electricity: { billAmount: 1200, prevReading: 100, 
 
   console.log('== menu: History moved into Food');
   const labels = await p.locator('li:not([hidden]) > .menu-link').allTextContents();
-  ck('7 menu items, no History item', labels.length === 7 && !labels.some(l => /history/i.test(l)), labels.map(l => l.trim().split('\n').pop()).join(', '));
+  ck('8 menu items, no History item', labels.length === 8 && !labels.some(l => /history/i.test(l)), labels.map(l => l.trim().split('\n').pop()).join(', '));
 
   console.log('== Food screen now holds the week view, monthly table and Month History');
   await go('food');

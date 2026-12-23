@@ -12,7 +12,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   await p.goto('http://localhost:8765/');
   await p.waitForSelector('.menu-bar');
   const vis = async sel => p.locator(sel).first().isVisible();
-  ok(await p.locator('li:not([hidden]) > .menu-link').count() === 7, '7 menu items (Settings is owner only)');
+  ok(await p.locator('li:not([hidden]) > .menu-link').count() === 8, '8 menu items (Settings is for everyone)');
   // side drawer
   const drawerOpen = async () => (await p.locator('#mainMenu').isVisible()) && (await p.locator('#menuButton').getAttribute('aria-expanded')) === 'true';
   const drawerShut = async () => { await p.waitForTimeout(300); return !(await p.locator('#mainMenu').isVisible()) && (await p.locator('#menuButton').getAttribute('aria-expanded')) === 'false'; };

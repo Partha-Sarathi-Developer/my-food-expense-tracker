@@ -2,6 +2,7 @@
 // All money is integer paise; all splitting goes through split.js. Remote changes are pushed in by the store.
 import { createStore } from './store.js';
 import { startMealSync } from './meals-sync.js';
+import { startPersonalSync } from './personal-sync.js';
 import { flags, ENV } from './flags.js';
 import { MODULES, MODULE_LABELS, PRESETS, levelOf, visibleScreens, moduleOfBill, normalizeModules } from './permissions.js';
 import { installMonitor } from './monitor.js';
@@ -16,7 +17,8 @@ if (!root || !monthSelect) throw new Error('household: host elements missing');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const curMonth = () => monthSelect.value || (new Date().toISOString().slice(0, 7));
 const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const custom = key => (snap ? labelFor(snap.app, key) : null);
+// Your own name for the internet plan (menu/personal.js) wins over the owner's field name.
+const custom = key => (key === 'actQuarter' && window.personal && window.personal.actName()) || (snap ? labelFor(snap.app, key) : null);
 const LABELS = { get rent() { return custom('rent') || 'Room Rent'; }, get water() { return custom('water') || 'Water Bill'; }, electricity: 'Electricity Bill', get act() { if (custom('actQuarter')) return custom('actQuarter'); const p = snap && snap.household && snap.household.settings && snap.household.settings.internetProvider; return (p || 'ACT Fibre') + ' (internet)'; } };
 
 let store, user = null, hid = null, snap = null, status = '', screen = '', tab = 'food', unsub = null, subMonth = null;
@@ -57,7 +59,7 @@ const visibleBills = () => CATEGORIES.filter(c => billLvl(c) !== 'off');
 function applyScreens() {
   publishConfig(); paintAppSettings();
   if (!window.setAllowedScreens) return;
-  if (window.setMenuSubtitle) window.setMenuSubtitle(snap && user ? snap.household.name + ' · ' + (iAmOwner() ? 'Owner' : 'Member') : '');
+  if (window.setMenuSubtitle) { const role = snap && user ? (iAmOwner() ? 'Owner' : 'Member') : ''; window.setMenuSubtitle(role ? snap.household.name + ' · ' + role : '', role); }
   window.moduleAllowed = snap && user ? m => lvl(m) !== 'off' : null;     // Home tells Rent and Water apart with this
   window.setAllowedScreens(snap && user ? visibleScreens(meMember(), iAmOwner(), snap.app) : null);
 }
@@ -1076,5 +1078,7 @@ async function afterAuth() {
   if (m) { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ hid: m[1], code: m[2] })); history.replaceState(null, '', location.pathname); }
   store.onAuthChange(u => { user = u; afterAuth(); });
   startMealSync(store);
+  startPersonalSync(store);                          // after meals-sync, which records whose device this is
+  window.addEventListener('personal-change', paintLabels);
   new MutationObserver(() => { if (unsub && hid && subMonth !== curMonth()) startSubscription(); }).observe(document.getElementById('monthTitle'), { childList: true, characterData: true, subtree: true });
 })();

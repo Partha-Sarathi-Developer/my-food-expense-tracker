@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Rules version: 8 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+// Rules version: 9 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
 
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
@@ -146,6 +146,34 @@ service cloud.firestore {
 
     // A user's pointer to their household (so a new device can find it after sign-in).
     match /users/{uid} {
+      // Your own bill columns, their monthly amounts and your menu name (household/personal-sync.js). Only you, ever.
+      match /billColumns/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && id.matches('^c[a-z0-9]{10}$')
+          && request.resource.data.keys().hasOnly(['name', 'order', 'hidden', 'every', 'updatedAt'])
+          && okText(request.resource.data.name, 30)
+          && request.resource.data.order is int && request.resource.data.order >= 0 && request.resource.data.order <= 10000
+          && request.resource.data.hidden is bool
+          && request.resource.data.every is map && request.resource.data.every.size() <= 240
+          && request.resource.data.updatedAt == request.time;
+      }
+      match /billAmounts/{key} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && key.matches('^[0-9]{4}-(0[1-9]|1[0-2])_c[a-z0-9]{10}$')
+          && request.resource.data.keys().hasOnly(['paise', 'updatedAt'])
+          && (request.resource.data.paise == null || isPaise(request.resource.data.paise))
+          && request.resource.data.updatedAt == request.time;
+      }
+      match /prefs/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid && id == 'app'
+          && request.resource.data.keys().hasOnly(['actName', 'updatedAt'])
+          && request.resource.data.actName is string && request.resource.data.actName.size() <= 30
+          && request.resource.data.updatedAt == request.time;
+      }
+
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['householdId', 'householdIds'])
