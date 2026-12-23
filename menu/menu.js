@@ -6,11 +6,12 @@
 
   const SCREENS = [
     { id: 'home',        label: 'Home',        ico: '🏠' },
-    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon (₹70) and evening (₹80) meals each weekday. See the week, the whole month and past months.', ico: '🍱' },
+    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon and evening meals each weekday, and set what each meal costs. See the week, the whole month and past months.', ico: '🍱' },
     { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.', ico: '🏢' },
     { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at ₹8 per unit and the change from last month.', ico: '💡' },
     { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.', ico: '🌐' },
     { id: 'other',       label: 'Other',       title: 'Other Expenses', desc: 'Add one-off costs such as gas or groceries and see the subtotal for the month.', ico: '🧾' },
+    { id: 'settings',    label: 'Settings',    title: 'Settings', desc: 'Owner only: switch menus on or off and set field names and standard amounts.', ico: '⚙️' },
     { id: 'household',   label: 'Household',   title: 'Household', desc: 'Share costs with roommates: add people, split food and bills fairly and settle up. Syncs live when you sign in.', ico: '👥' }
   ];
   const IDS = SCREENS.map(s => s.id);
@@ -25,7 +26,8 @@
   // Access control: the household code tells this menu which screens the signed-in person may open (null = all, for personal use).
   // This only hides things; the real protection is firestore.rules.
   let allowed = null;
-  const isAllowed = id => id === 'home' || !allowed || allowed.indexOf(id) >= 0;
+  // Settings appears only when the household code says this person is the owner.
+  const isAllowed = id => id === 'home' || (allowed ? allowed.indexOf(id) >= 0 : id !== 'settings');
   window.screenAllowed = isAllowed;
   window.setAllowedScreens = list => {
     allowed = Array.isArray(list) ? list.slice() : null;
@@ -83,6 +85,7 @@
       a.append(ico, txt);
       a.addEventListener('click', ev => { ev.preventDefault(); show(s.id, true); });
       links.set(s.id, a);
+      li.hidden = !isAllowed(s.id);
       li.appendChild(a); ul.appendChild(li);
     });
     nav.appendChild(ul);
@@ -138,7 +141,7 @@
     head.append(prev, title, next);
 
     const header = el('div', 'wk-row header');
-    ['Day', 'Afternoon', 'Evening', 'Total'].forEach(t => header.appendChild(el('div', null, t)));
+    ['Day', fieldLabel('afternoon', 'Afternoon'), fieldLabel('evening', 'Evening'), 'Total'].forEach(t => header.appendChild(el('div', null, t)));
 
     const list = el('div');
     let weekTotal = 0;
@@ -155,7 +158,8 @@
         row.appendChild(el('div', 'wk-amt', '₹0'));
       } else {
         const rec = dayRecord(key);
-        [['afternoon', AFTERNOON_PRICE], ['evening', EVENING_PRICE]].forEach(([meal, price]) => {
+        const prices = { afternoon: mealPrice(key.slice(0, 7), 'afternoon'), evening: mealPrice(key.slice(0, 7), 'evening') };
+        Object.entries(prices).forEach(([meal, price]) => {
           const label = el('label', 'food-toggle');
           const cb = document.createElement('input');
           cb.type = 'checkbox'; cb.checked = rec[meal];
@@ -164,7 +168,7 @@
           label.append(cb, el('span', null, '₹' + price));
           row.appendChild(label);
         });
-        const total = (rec.afternoon ? AFTERNOON_PRICE : 0) + (rec.evening ? EVENING_PRICE : 0);
+        const total = (rec.afternoon ? prices.afternoon : 0) + (rec.evening ? prices.evening : 0);
         weekTotal += total;
         row.appendChild(el('div', 'wk-amt', '₹' + total));
       }

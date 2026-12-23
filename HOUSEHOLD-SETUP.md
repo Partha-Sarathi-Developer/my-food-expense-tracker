@@ -112,3 +112,9 @@ Changing the currency does not convert existing amounts. It relabels them.
 - `node tests/e2e-household.cjs` runs the three-person Demo-mode flow in a browser (see the file header).
 - `npm install` then `npm run test:rules` runs the tests of `firestore.rules` in the Firebase Firestore emulator (needs Java 17 or newer on your PATH). They cover who can read and write, the invite flow, validation of food and bills, version checks, that the documents the app writes are accepted, and that personal meal ticks are private and well-formed. The emulator needs no Firebase account or project.
 - `node tests/e2e-meals-sync.cjs` (site on port 8765 and the Auth + Firestore emulators running; see the file header) checks in a real browser that ticks are stored in Firebase, sync live between two devices, queue offline, and never cross accounts.
+
+## Owner Settings screen
+
+- The household owner gets a **Settings** menu. **Menus** switches Food, Rent & Water, Electricity, ACT Fibre and Other on or off for everyone; a switched-off menu refuses new entries, and nothing is deleted.
+- **Fields and amounts** renames fields and sets the standard rent, water, rate per unit, ACT Fibre and meal prices from a chosen month; earlier months keep their values. Once the owner sets meal prices, they replace each person's own price boxes.
+- Publish the new `firestore.rules` (version 7) before using it.

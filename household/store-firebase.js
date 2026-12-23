@@ -2,6 +2,7 @@
 // Same interface as store-demo.js. The Firebase SDK is loaded from Google's CDN only when a config is present.
 import { SCHEMA_VERSION } from './version.js';
 import { MODULES, isValidModules, levelOf, moduleOfBill } from './permissions.js';
+import { cleanMenu, cleanLabels, cleanAmounts, isMonthKey } from './appsettings.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -299,9 +300,37 @@ export async function createFirebaseStore(config) {
       catch (e) { throw mapError(e); }
     },
 
+    // Owner settings. Each save bumps the version of settings/app so two devices cannot silently overwrite each other.
+    async setMenuEnabled(hid, menu, on) {
+      need(); cleanMenu(menu, on);
+      const ref = doc(db, 'households', hid, 'settings', 'app');
+      try {
+        await runTransaction(db, async tx => {
+          const s = await tx.get(ref); const cur = s.exists() ? s.data() : { version: 0, menus: {}, labels: {} };
+          tx.set(ref, { householdId: hid, version: cur.version + 1, menus: { ...cur.menus, [menu]: on }, labels: cur.labels, updatedBy: user.uid, updatedAt: serverTimestamp() });
+          tx.set(auditRef(hid), auditData('settings.update', 'menu ' + menu + (on ? ' on' : ' off')));
+        });
+      } catch (e) { throw mapError(e); }
+    },
+
+    async saveFields(hid, month, labels, amounts, expectedVersion) {
+      need(); if (!isMonthKey(month)) throw new ValidationError('Choose the month the amounts start from.');
+      const names = cleanLabels(labels); const values = cleanAmounts(amounts);
+      const ref = doc(db, 'households', hid, 'settings', 'app'); const rateRef = doc(db, 'households', hid, 'rates', month);
+      try {
+        await runTransaction(db, async tx => {
+          const s = await tx.get(ref); const cur = s.exists() ? s.data() : { version: 0, menus: {} };
+          if (cur.version !== expectedVersion) throw new ConflictError();
+          tx.set(ref, { householdId: hid, version: cur.version + 1, menus: cur.menus, labels: names, updatedBy: user.uid, updatedAt: serverTimestamp() });
+          if (Object.keys(values).length) tx.set(rateRef, { householdId: hid, ...values, updatedBy: user.uid, updatedAt: serverTimestamp() }, { merge: true });
+          tx.set(auditRef(hid), auditData('settings.update', 'fields ' + month + ' ' + Object.keys(values).join(' ')));
+        });
+      } catch (e) { throw mapError(e); }
+    },
+
     // One live listener per collection. Any change anywhere is pushed to cb() as a fresh merged snapshot.
     subscribe(hid, months, cb, onStatus) {
-      const state = { household: null, members: [], food: [], bills: {}, locks: {} };
+      const state = { household: null, members: [], food: [], bills: {}, locks: {}, app: { version: 0, menus: {}, labels: {}, rates: {} } };
       const pending = new Set(); let denied = false; let queued = false;
       const dyn = {};            // listeners that depend on this person's access: key -> unsubscribe
       const unavailable = {};    // modules whose listener was refused: only that part is blank, the household keeps working
@@ -310,7 +339,7 @@ export async function createFirebaseStore(config) {
         Promise.resolve().then(() => {
           queued = false;
           if (denied || !state.household) { cb(null); return; }
-          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks, unavailable: { ...unavailable } });
+          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks, app: { ...state.app }, unavailable: { ...unavailable } });
           onStatus && onStatus(!navigator.onLine ? 'offline' : pending.size ? 'pending' : 'live');
         });
       };
@@ -360,6 +389,14 @@ export async function createFirebaseStore(config) {
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'months'), { includeMetadataChanges: true }, s => {
         track('l', s); state.locks = {}; s.docs.forEach(d => { state.locks[d.id] = d.data().locked === true; }); emit();
       }, fail));
+      // Owner settings are optional: if they cannot be read (older rules), the app keeps its built-in values.
+      const soft = () => {};
+      unsubs.push(onSnapshot(doc(db, 'households', hid, 'settings', 'app'), s => {
+        const x = s.exists() ? s.data() : {}; state.app = { ...state.app, version: x.version || 0, menus: x.menus || {}, labels: x.labels || {} }; emit();
+      }, soft));
+      unsubs.push(onSnapshot(collection(db, 'households', hid, 'rates'), s => {
+        const rates = {}; s.docs.forEach(d => { rates[d.id] = d.data(); }); state.app = { ...state.app, rates }; emit();
+      }, soft));
       const net = () => emit();
       window.addEventListener('online', net); window.addEventListener('offline', net);
       return () => { unsubs.forEach(u => u()); Object.keys(dyn).forEach(stopDyn); window.removeEventListener('online', net); window.removeEventListener('offline', net); };

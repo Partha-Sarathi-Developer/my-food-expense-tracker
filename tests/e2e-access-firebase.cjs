@@ -51,7 +51,7 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
   ck('household created, owner sees the Access panel', await O.locator('#hhAccess').isVisible());
   await O.click('#tab-food'); await O.fill('#fAmount', '120'); await O.fill('#fNote', 'Owner groceries'); await O.click('#fSave');
   ck('owner food entry saved in Firestore', await until(O, () => /Owner groceries/.test(document.getElementById('foodList').innerText)));
-  await O.click('#tab-bills'); await O.fill('#b-rent-total', '9000'); await O.locator('.hh-bill[data-cat=rent] [data-f=save]').click();
+  { const t0 = Date.now(); await until(O, () => document.querySelector('#fAmount').value === '' && !window.__x); console.log('food save settled in ' + (Date.now() - t0) + ' ms'); } await O.click('#tab-bills'); await O.fill('#b-rent-total', '9000'); await O.locator('.hh-bill[data-cat=rent] [data-f=save]').click();
   ck('owner rent saved in Firestore', await until(O, () => /9,?000/.test(document.querySelector('.hh-bill[data-cat=rent] [data-f=meta]').innerText) || /Saved by/.test(document.querySelector('.hh-bill[data-cat=rent] [data-f=meta]').innerText)));
   await O.selectOption('#hhInvitePreset', 'bills-only'); await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
   const link = await O.inputValue('#hhInviteLink');
@@ -112,6 +112,22 @@ const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVi
   const el = await rest(tk.token, 'GET', `households/${hidv}/months/${m}/bills/electricity`); ck('REST: electricity bill refused', el.status === 403, 'HTTP ' + el.status);
   const rt = await rest(tk.token, 'GET', `households/${hidv}/months/${m}/bills/rent`); ck('REST: rent bill still readable', rt.status === 200, 'HTTP ' + rt.status);
   ck('tenant rent card still shows the saved amount', await T.evaluate(() => { const c = document.querySelector('.hh-bill[data-cat=rent]'); return !!c && /9,?000/.test(c.querySelector('[data-f=amount]').innerText); }));
+
+  console.log('== owner Settings in the real backend');
+  await O.locator('a.menu-link[href="#settings"]').click(); await O.click('[data-as=fields]');
+  const fld = (k, part) => O.locator('#asFields fieldset[data-key=' + k + '] [data-part=' + part + ']');
+  await fld('water', 'name').fill('Tank water'); await fld('water', 'amount').fill('450'); await O.click('#asFields button[type=submit]');
+  ck('settings saved through the real rules', await until(O, () => /Saved/.test(document.querySelector('#asMsg').textContent)));
+  ck('LIVE: tenant gets the new name', await until(T, () => document.querySelector('#waterName').textContent === 'Tank water'));
+  await fld('water', 'amount').fill('500'); await O.click('#asFields button[type=submit]');
+  ck('second save merges into the same month', await until(O, () => /Saved/.test(document.querySelector('#asMsg').textContent)) && await until(T, () => /500/.test(document.querySelector('#waterAmount').textContent)));
+  await O.click('[data-as=menus]'); await O.locator('[data-menu=rent]').uncheck();
+  ck('LIVE: menu switched off reaches the tenant', await until(T, () => document.querySelector('a.menu-link[href="#rent"]').parentElement.hidden));
+  const w = await rest(tk.token, 'PATCH', `households/${hidv}/settings/app`, { fields: { version: { integerValue: '99' } } });
+  ck('REST: tenant cannot write settings', w.status === 403, 'HTTP ' + w.status);
+  await O.locator('[data-menu=rent]').check();
+  ck('LIVE: switched back on', await until(T, () => !document.querySelector('a.menu-link[href="#rent"]').parentElement.hidden));
+  await O.locator('a.menu-link[href="#household"]').click();
 
   console.log('== tenant removed by the owner');
   await O.click('[data-remove]'); 

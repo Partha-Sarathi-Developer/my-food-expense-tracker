@@ -28,7 +28,7 @@ const BILLS = { '2026-11': { electricity: { billAmount: 1200, prevReading: 100, 
   await p.evaluate(() => { monthSelect.value = '2026-12'; render(); });
 
   console.log('== menu: History moved into Food');
-  const labels = await p.locator('.menu-link').allInnerTexts();
+  const labels = await p.locator('.menu-link:visible').allInnerTexts();
   ck('7 menu items, no History item', labels.length === 7 && !labels.some(l => /history/i.test(l)), labels.map(l => l.trim().split('\n').pop()).join(', '));
 
   console.log('== Food screen now holds the week view, monthly table and Month History');

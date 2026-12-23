@@ -870,3 +870,50 @@ test('access: creating a brand-new bill needs edit access to that bill (view and
   await seedMember('vic', MODS({ internet: 'view' }));
   await assertFails(fresh(as('vic'), 'act'));          // internet view only: the act bill follows it
 });
+
+// ---------- owner Settings screen ----------
+const appDoc = (o = {}) => ({ householdId: H, version: 1, menus: {}, labels: {}, updatedBy: 'owner', updatedAt: serverTimestamp(), ...o });
+const appRef = db => doc(db, 'households', H, 'settings', 'app');
+const rateRef = (db, m = '2026-12') => doc(db, 'households', H, 'rates', m);
+const rates = (o = {}) => ({ householdId: H, rent: 700000, updatedBy: 'owner', updatedAt: serverTimestamp(), ...o });
+const setMenus = menus => env.withSecurityRulesDisabled(ctx => setDoc(appRef(ctx.firestore()), { householdId: H, version: 1, menus, labels: {} }));
+
+test('settings: only the owner writes; members read; outsiders get nothing', async () => {
+  await assertFails(setDoc(appRef(as('alice')), appDoc({ updatedBy: 'alice' })));
+  await assertFails(setDoc(rateRef(as('alice')), rates({ updatedBy: 'alice' })));
+  await assertSucceeds(setDoc(appRef(as('owner')), appDoc({ menus: { food: false }, labels: { rent: 'House rent' } })));
+  await assertSucceeds(setDoc(rateRef(as('owner')), rates()));
+  await assertSucceeds(getDoc(appRef(as('alice'))));
+  await assertSucceeds(getDocs(collection(as('alice'), 'households', H, 'rates')));
+  await assertFails(getDoc(appRef(as('carol'))));
+  await assertFails(getDoc(rateRef(as('bob'))));
+  await assertFails(deleteDoc(appRef(as('owner'))));
+});
+
+test('settings: types, ranges, unknown keys and stale versions are refused', async () => {
+  const o = as('owner');
+  for (const bad of [{ version: 2 }, { menus: { settings: false } }, { menus: { food: 'no' } }, { labels: { rent: '' } }, { labels: { rent: 'x'.repeat(41) } }, { labels: { other: 'x' } }, { extra: 1 }])
+    await assertFails(setDoc(appRef(o), appDoc(bad)));
+  await assertSucceeds(setDoc(appRef(o), appDoc()));
+  await assertFails(setDoc(appRef(o), appDoc()));                        // version did not go up
+  await assertSucceeds(setDoc(appRef(o), appDoc({ version: 2 })));
+  for (const bad of [{ rent: -1 }, { rent: 100000001 }, { rent: 1.5 }, { rent: '7000' }, { electricityRate: 0 }, { electricityRate: 10001 }, { afternoon: 7050 }, { bogus: 1 }])
+    await assertFails(setDoc(rateRef(o), rates(bad)));
+  await assertFails(setDoc(rateRef(o, '2026-13'), rates()));
+  await assertSucceeds(setDoc(rateRef(o), rates({ water: 0, electricityRate: 800, actQuarter: 247446, afternoon: 7000, evening: 8000 })));
+});
+
+test('settings: a switched-off menu refuses new entries from everyone and leaves the other menus alone', async () => {
+  const rentBill = (db, c, who) => setDoc(doc(db, 'households', H, 'months', '2027-02', 'bills', c), bill(c, { month: '2027-02', updatedBy: who }));
+  await setMenus({ rent: false, food: false });
+  for (const who of ['owner', 'alice']) {
+    await assertFails(rentBill(as(who), 'rent', who));
+    await assertFails(rentBill(as(who), 'water', who));
+    await assertFails(setDoc(doc(as(who), 'households', H, 'foodEntries', 'off-' + who), food({ createdBy: who, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), version: 1, deleted: false })));
+  }
+  await assertSucceeds(rentBill(as('alice'), 'electricity', 'alice'));
+  await assertSucceeds(rentBill(as('alice'), 'act', 'alice'));
+  await setMenus({ act: false });
+  await assertFails(setDoc(doc(as('alice'), 'households', H, 'months', '2027-03', 'bills', 'act'), bill('act', { month: '2027-03', updatedBy: 'alice' })));
+  await assertSucceeds(rentBill(as('alice'), 'rent', 'alice'));
+});

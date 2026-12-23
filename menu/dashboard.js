@@ -21,7 +21,7 @@
     const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); let sum = 0;
     for (let i = 0; i < 5; i++) {
       const k = dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + i)); const m = store[k.slice(0, 7)]; const r = m && m[k];
-      if (r) sum += (r.afternoon ? AFTERNOON_PRICE : 0) * 100 + (r.evening ? EVENING_PRICE : 0) * 100;
+      if (r) sum += (r.afternoon ? mealPrice(k.slice(0, 7), 'afternoon') : 0) * 100 + (r.evening ? mealPrice(k.slice(0, 7), 'evening') : 0) * 100;
     }
     return sum;
   }
@@ -66,7 +66,7 @@
     kpis.append(
       totalKpi,
       ...(showFood ? [kpi('Food', fmt(t.food), mealsIn(key) + (mealsIn(key) === 1 ? ' meal' : ' meals') + ' ticked'), kpi('This week (food)', fmt(weekFoodPaise()), 'Mon to Fri')] : []),
-      kpi('Fixed bills', fmt(t.rent + t.act), 'Rent, water, ACT Fibre'),
+      kpi('Fixed bills', fmt(t.rent + t.act), 'Rent, water, internet'),
       kpi('Electricity + other', fmt((t.elec || 0) + t.other), t.elec == null ? 'Electricity not entered' : 'Entered')
     );
     frag.append(kpis);
@@ -75,7 +75,8 @@
     const split = el('div', 'dash-card');
     split.append(el('h4', null, 'Where it goes'));
     const bar = el('div', 'dash-stack'); bar.setAttribute('role', 'img');
-    const vals = PARTS.filter(p => showFood || p[1] !== 'food').map(([label, k, color]) => ({ label, color, v: k === 'elec' ? (t.elec || 0) : t[k] }));
+    const on = id => !window.appConfig || window.appConfig.menuOn(id);
+    const vals = PARTS.filter(p => (showFood || p[1] !== 'food') && on(p[1] === 'elec' ? 'electricity' : p[1])).map(([label, k, color]) => ({ label, color, v: k === 'elec' ? (t.elec || 0) : t[k] }));
     bar.setAttribute('aria-label', vals.filter(x => x.v > 0).map(x => x.label + ' ' + fmt(x.v)).join(', '));
     vals.forEach(x => { if (x.v > 0 && t.total > 0) { const s = el('span'); s.style.width = (x.v / t.total * 100).toFixed(2) + '%'; s.style.background = x.color; bar.append(s); } });
     const legend = el('ul', 'dash-legend');
@@ -109,5 +110,6 @@
   monthSelect.onchange = window.render;
   window.addEventListener('screenchange', e => { if (e.detail && e.detail.id === 'home') renderDash(); });
   window.addEventListener('access-change', renderDash);
+  window.addEventListener('prices-change', renderDash);
   renderDash();
 })();

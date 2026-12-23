@@ -5,6 +5,7 @@ import { startMealSync } from './meals-sync.js';
 import { flags, ENV } from './flags.js';
 import { MODULES, MODULE_LABELS, PRESETS, levelOf, visibleScreens, moduleOfBill, normalizeModules } from './permissions.js';
 import { installMonitor } from './monitor.js';
+import { MENUS, FIELDS, menuOn, menuOfModule, amountFor, labelFor, parseRupees } from './appsettings.js';
 import { CATEGORIES, DEFAULTS, CURRENCIES, LOCALES, setFormat, currencySymbol, toPaise, fmt, splitPaise, electricityTotalPaise, actMonthlyPaise, billAmountPaise, ledger, mergeLedgers, suggestSettlements, prevMonthKey } from './split.js';
 
 const root = document.getElementById('household');
@@ -14,7 +15,8 @@ if (!root || !monthSelect) throw new Error('household: host elements missing');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const curMonth = () => monthSelect.value || (new Date().toISOString().slice(0, 7));
 const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const LABELS = { rent: 'Room Rent', water: 'Water Bill', electricity: 'Electricity Bill', get act() { const p = snap && snap.household && snap.household.settings && snap.household.settings.internetProvider; return (p || 'ACT Fibre') + ' (internet)'; } };
+const custom = key => (snap ? labelFor(snap.app, key) : null);
+const LABELS = { get rent() { return custom('rent') || 'Room Rent'; }, get water() { return custom('water') || 'Water Bill'; }, electricity: 'Electricity Bill', get act() { if (custom('actQuarter')) return custom('actQuarter'); const p = snap && snap.household && snap.household.settings && snap.household.settings.internetProvider; return (p || 'ACT Fibre') + ' (internet)'; } };
 
 let store, user = null, hid = null, snap = null, status = '', screen = '', tab = 'food', unsub = null, subMonth = null;
 let editing = null;            // { id, version } while a food entry is loaded into the form
@@ -33,12 +35,22 @@ const isLocked = m => !!(snap && snap.locks && snap.locks[m]);
 const iAmOwner = () => !!(snap && user && snap.household.ownerUid === user.uid);
 // Access control (owner-based). What the owner allows this person: 'off' (hidden), 'view' or 'edit'. The rules enforce it; the screen only follows.
 const meMember = () => (snap && user ? snap.members.find(m => m.uid === user.uid) || null : null);
-const lvl = m => levelOf(meMember(), m, iAmOwner());
+const lvl = m => (snap && !menuOn(snap.app, menuOfModule(m)) ? 'off' : levelOf(meMember(), m, iAmOwner()));
+// Owner settings are handed to the personal screens (classic scripts) through window.appConfig.
+let configSig = '';
+function publishConfig() {
+  const app = snap && user ? snap.app : null;
+  const sig = app ? JSON.stringify([app.menus, app.labels, app.rates]) : '';
+  if (sig === configSig) return; configSig = sig;
+  window.appConfig = app ? { amount: (m, k) => amountFor(app, m, k), label: k => labelFor(app, k), menuOn: id => menuOn(app, id) } : null;
+  window.dispatchEvent(new CustomEvent('appconfig-change'));
+}
 const billLvl = cat => lvl(moduleOfBill(cat));
 const visibleBills = () => CATEGORIES.filter(c => billLvl(c) !== 'off');
 function applyScreens() {
+  publishConfig(); paintAppSettings();
   if (!window.setAllowedScreens) return;
-  window.setAllowedScreens(snap && user ? visibleScreens(meMember(), iAmOwner()) : null);
+  window.setAllowedScreens(snap && user ? visibleScreens(meMember(), iAmOwner(), snap.app) : null);
 }
 function globalNotice(msg) {
   let n = document.getElementById('accessNotice');
@@ -396,8 +408,10 @@ function paintSettings() {
   $('#hhsCurrency').value = s.currency || 'INR'; $('#hhsLocale').value = s.locale || 'en-IN'; $('#hhsSplit').value = s.defaultSplit || 'everyone';
 }
 function paintLabels() {
-  const h = $('#bh-act'); if (h) h.textContent = LABELS.act;
-  const b = $('.hh-bill[data-cat=act] [data-f=save]'); if (b) b.textContent = 'Save ' + LABELS.act.split(' (')[0];
+  CATEGORIES.forEach(c => {
+    const h = $('#bh-' + c); if (h) h.textContent = LABELS[c];
+    const b = $('.hh-bill[data-cat=' + c + '] [data-f=save]'); if (b) b.textContent = 'Save ' + LABELS[c].split(' (')[0];
+  });
 }
 
 // Owner only: one row of selectors per roommate. Each change is saved at once and reaches that person's devices live.
@@ -411,9 +425,17 @@ function paintAccessPanel() {
   const body = $('#hhAccessBody');
   if (!tenants.length) { body.innerHTML = '<p class="hh-note">No roommates yet. Use Add roommate above; you choose what they can access before sending the link.</p>'; return; }
   const label = { off: 'Hidden', view: 'View only', edit: 'Can edit' };
-  body.innerHTML = tenants.map(m => { const cur = normalizeModules(m.modules);
+  const bulk = `<div class="hh-card" style="margin:8px 0"><label for="hhFoodAll"><strong>Food menu for all roommates</strong></label>
+    <select id="hhFoodAll"><option value="off">Hidden (recommended)</option><option value="view">View only</option><option value="edit">Can edit</option></select>
+    <button class="hh-btn small" id="hhFoodAllBtn" type="button">Apply to all</button></div>`;
+  body.innerHTML = bulk + tenants.map(m => { const cur = normalizeModules(m.modules);
     return `<fieldset class="hh-access" data-uid="${esc(m.uid)}"><legend>${esc(m.displayName)}</legend>${MODULES.map(k =>
       `<label class="hh-acc-row"><span>${MODULE_LABELS[k]}</span><select data-mod="${k}" aria-label="${esc(MODULE_LABELS[k])} access for ${esc(m.displayName)}">${['off', 'view', 'edit'].map(l => `<option value="${l}" ${cur[k] === l ? 'selected' : ''}>${label[l]}</option>`).join('')}</select></label>`).join('')}</fieldset>`; }).join('');
+  $('#hhFoodAllBtn').onclick = async () => {
+    const lv = $('#hhFoodAll').value; const err = $('#hhAccessErr'); err.textContent = '';
+    try { for (const m of tenants) await store.setMemberModules(hid, m.uid, { ...normalizeModules(m.modules), food: lv }); toast('Food menu set to ' + ({ off: 'hidden', view: 'view only', edit: 'can edit' }[lv]) + ' for all roommates'); }
+    catch (e) { err.textContent = errText(e); }
+  };
   $$('#hhAccessBody fieldset').forEach(fs => $$('select', fs).forEach(sel => { sel.onchange = async () => {
     const next = {}; $$('select', fs).forEach(x => { next[x.dataset.mod] = x.value; });
     try { await store.setMemberModules(hid, fs.dataset.uid, next); $('#hhAccessErr').textContent = ''; toast('Access updated for ' + nameOf(fs.dataset.uid)); }
@@ -439,16 +461,82 @@ function paintMembers() {
   const area = $('#hhInviteArea');
   if (iAmOwner() && !area.dataset.ready) {
     area.dataset.ready = '1';
-    area.innerHTML = `<div class="hh-field" style="margin-top:10px"><label for="hhInvitePreset">New roommate can access</label><select id="hhInvitePreset"><option value="bills-only">Home bills only (your food stays private)</option><option value="view-only">View home bills only</option><option value="everything">Everything, including food</option></select></div><button class="hh-btn small" id="hhAddRoommate" type="button">Add roommate</button><div id="hhInviteOut"></div>`;
+    area.innerHTML = `<div class="hh-field" style="margin-top:10px"><label for="hhInvitePreset">New roommate can access</label><select id="hhInvitePreset"><option value="bills-only">Home bills only (your food stays private)</option><option value="view-only">View home bills only</option><option value="everything">Everything, including food</option></select></div>
+      <label class="hh-check" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="hhInviteFood"> Show my Food menu to this roommate <span class="hh-note">(off = Food is hidden from them)</span></label>
+      <button class="hh-btn small" id="hhAddRoommate" type="button">Add roommate</button><div id="hhInviteOut"></div>`;
+    $('#hhInvitePreset').onchange = () => { $('#hhInviteFood').checked = PRESETS[$('#hhInvitePreset').value].food !== 'off'; };
     $('#hhAddRoommate').onclick = async () => {
       try {
-        const code = await store.createInvite(hid, PRESETS[$('#hhInvitePreset').value] || PRESETS['bills-only']);
+        const base = PRESETS[$('#hhInvitePreset').value] || PRESETS['bills-only'];
+        const food = $('#hhInviteFood').checked ? (base.food === 'off' ? 'view' : base.food) : 'off';
+        const code = await store.createInvite(hid, { ...base, food });
         const link = location.origin + location.pathname + '?join=' + hid + '.' + code;
         $('#hhInviteOut').innerHTML = `<div class="hh-invite"><input id="hhInviteLink" readonly value="${esc(link)}" aria-label="Invite link"><button class="hh-btn small" id="hhCopy" type="button">Copy</button></div><p class="hh-note">Single-use link, valid for 48 hours. Send it only to the person you are inviting.</p>`;
         $('#hhCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Invite link copied'); } catch (e) { $('#hhInviteLink').select(); toast('Press Ctrl+C to copy'); } };
       } catch (e) { $('#hhMemberErr').textContent = errText(e); }
     };
   }
+}
+
+// ---------- owner Settings screen ----------
+let appSetTab = 'menus', appSetSig = null, appSetMonth = '';
+const appSetRoot = document.getElementById('appSettings');
+function paintAppSettings(force) {
+  if (!appSetRoot) return;
+  if (!snap || !iAmOwner()) { appSetRoot.innerHTML = ''; appSetSig = null; return; }
+  const month = appSetMonth || curMonth();
+  const sig = hid + '|' + month + '|' + JSON.stringify(snap.app);
+  if (!force && sig === appSetSig) return;
+  // Someone is typing: keep their entries. Saving then reports the conflict instead of overwriting.
+  if (!force && appSetSig !== null && appSetRoot.querySelector('#asFields[data-dirty]')) return;
+  appSetSig = sig;
+  const app = snap.app;
+  const value = f => { const v = amountFor(app, month, f.key); return ((v === null ? f.def : v) / 100).toString(); };
+  appSetRoot.innerHTML = `<div class="hh-tabs" role="tablist" aria-label="Settings section">
+      <button class="hh-tab" role="tab" type="button" data-as="menus" aria-selected="${appSetTab === 'menus'}">Menus</button>
+      <button class="hh-tab" role="tab" type="button" data-as="fields" aria-selected="${appSetTab === 'fields'}">Fields and amounts</button></div>
+    <div class="hh-card" id="asMenus" ${appSetTab === 'menus' ? '' : 'hidden'}><p class="hh-note">Switching a menu off hides it for everyone and blocks new entries. Nothing is deleted. Home, Household and Settings stay on.</p>
+      ${MENUS.map(([id, name]) => `<label class="as-row"><span>${esc(name)}</span><input type="checkbox" role="switch" data-menu="${id}" ${menuOn(app, id) ? 'checked' : ''}></label>`).join('')}
+      <div class="hh-err" id="asMenuErr" role="alert"></div></div>
+    <form class="hh-card" id="asFields" novalidate ${appSetTab === 'fields' ? '' : 'hidden'}>
+      <div class="hh-field"><label for="asMonth">Amounts apply from</label><input type="month" id="asMonth" value="${esc(month)}"></div>
+      ${FIELDS.map(f => `<fieldset class="as-field" data-key="${f.key}"><legend>${esc(f.label)} <span class="hh-note">(${esc(f.unit)})</span></legend>
+        <label>Name<input data-part="name" maxlength="40" value="${esc(labelFor(app, f.key) || f.label)}"></label>
+        <label>Amount<input data-part="amount" inputmode="decimal" autocomplete="off" value="${value(f)}"></label>
+        <button class="hh-btn ghost small" type="button" data-reset="${f.key}" aria-label="Reset ${esc(f.label)}">Reset</button></fieldset>`).join('')}
+      <div class="hh-err" id="asErr" role="alert"></div><button class="hh-btn" type="submit">Save</button> <span class="hh-note" id="asMsg" role="status"></span></form>`;
+  $$('[data-as]', appSetRoot).forEach(b => { b.onclick = () => { appSetTab = b.dataset.as; paintAppSettings(true); }; });
+  $$('[data-menu]', appSetRoot).forEach(box => { box.onchange = async () => {
+    const name = MENUS.find(m => m[0] === box.dataset.menu)[1];
+    box.disabled = true;
+    try { await store.setMenuEnabled(hid, box.dataset.menu, box.checked); toast(name + (box.checked ? ' switched on' : ' switched off')); }
+    catch (e) { box.checked = !box.checked; box.disabled = false; $('#asMenuErr', appSetRoot).textContent = errText(e); }
+  }; });
+  const form = $('#asFields', appSetRoot); const version = app.version || 0;
+  const touched = () => { form.dataset.dirty = '1'; $('#asMsg', form).textContent = ''; };
+  $$('input[data-part]', form).forEach(i => { i.oninput = () => { i.dataset.changed = '1'; touched(); }; });
+  $$('[data-reset]', form).forEach(b => { b.onclick = () => {
+    const f = FIELDS.find(x => x.key === b.dataset.reset); const box = b.closest('fieldset');
+    const amount = $('[data-part=amount]', box); $('[data-part=name]', box).value = f.label; amount.value = String(f.def / 100); amount.dataset.changed = '1'; touched();
+  }; });
+  $('#asMonth', form).onchange = e => { appSetMonth = e.target.value; paintAppSettings(true); };
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const err = $('#asErr', form); err.textContent = '';
+    try {
+      const names = {}; const amounts = {};
+      $$('fieldset[data-key]', form).forEach(box => {
+        names[box.dataset.key] = $('[data-part=name]', box).value;
+        const a = $('[data-part=amount]', box); if (a.dataset.changed) amounts[box.dataset.key] = parseRupees(a.value, box.dataset.key);
+      });
+      await store.saveFields(hid, $('#asMonth', form).value, names, amounts, version);
+      delete form.dataset.dirty; appSetSig = null; paintAppSettings(true);
+      $('#asMsg', appSetRoot).textContent = 'Saved';
+    } catch (e) {
+      err.textContent = errText(e);
+      if (e && e.code === 'conflict') { delete form.dataset.dirty; appSetSig = null; paintAppSettings(true); $('#asErr', appSetRoot).textContent = 'Settings changed on another device. They have been reloaded; please enter your change again.'; }
+    }
+  };
 }
 
 // ---------- food ----------
@@ -568,14 +656,16 @@ function fillCard(cat, doc) {
   const { card, f } = readCard(cat);
   const mine = user && user.uid;
   fillPeople(f('people'), f('paid'), doc ? doc.participants : null, doc ? doc.paidBy : mine, doc && doc.weights);
-  if (cat === 'rent') f('total').value = rupeesInput(doc ? doc.totalPaise : DEFAULTS.rentPaise);
-  else if (cat === 'water') f('total').value = rupeesInput(doc ? doc.totalPaise : DEFAULTS.waterPaise);
+  // Unsaved months start from the owner's standard amounts (Settings), else the built-in ones.
+  const std = (key, fallback) => { const v = amountFor(snap.app, curMonth(), key); return v === null ? fallback : v; };
+  if (cat === 'rent') f('total').value = rupeesInput(doc ? doc.totalPaise : std('rent', DEFAULTS.rentPaise));
+  else if (cat === 'water') f('total').value = rupeesInput(doc ? doc.totalPaise : std('water', DEFAULTS.waterPaise));
   else if (cat === 'electricity') {
     const prevDoc = billDoc('electricity', prevMonthKey(curMonth()));
     f('prev').value = doc ? doc.prevReading : (prevDoc ? prevDoc.currReading : '');
     f('curr').value = doc ? doc.currReading : '';
-    f('rate').value = rupeesInput(doc ? doc.ratePaise : ((snap.household.settings && snap.household.settings.electricityRatePaise) || DEFAULTS.electricityRatePaise));
-  } else { f('quarter').value = rupeesInput(doc ? doc.quarterPaise : DEFAULTS.actQuarterPaise); f('cycle').value = doc ? doc.cycleMonths : ((snap.household.settings && snap.household.settings.actCycleMonths) || DEFAULTS.actCycleMonths); }
+    f('rate').value = rupeesInput(doc ? doc.ratePaise : std('electricityRate', (snap.household.settings && snap.household.settings.electricityRatePaise) || DEFAULTS.electricityRatePaise));
+  } else { f('quarter').value = rupeesInput(doc ? doc.quarterPaise : std('actQuarter', DEFAULTS.actQuarterPaise)); f('cycle').value = doc ? doc.cycleMonths : ((snap.household.settings && snap.household.settings.actCycleMonths) || DEFAULTS.actCycleMonths); }
   const meta = f('meta');
   meta.textContent = doc ? 'Saved by ' + nameOf(doc.updatedBy) + ' · ' + timeAgo(doc.updatedAt) : 'Not saved yet for this month (showing defaults).';
   f('banner').hidden = true; f('err').textContent = '';
@@ -593,6 +683,7 @@ function refreshCardPeople(cat) {
 function syncBillCard(cat) {
   const card = $(`.hh-bill[data-cat="${cat}"]`); if (!card) return;
   const doc = billDoc(cat); const ver = String(doc ? doc.version : 0);
+  if (!doc && !dirty[cat] && card.dataset.cfg !== configSig) { card.dataset.cfg = configSig; fillCard(cat, doc); return; }
   if (card.dataset.ver === undefined || card.dataset.month !== curMonth()) { dirty[cat] = false; fillCard(cat, doc); return; }
   if (card.dataset.ver === ver) {
     if (doc) $('[data-f=meta]', card).textContent = 'Saved by ' + nameOf(doc.updatedBy) + ' · ' + timeAgo(doc.updatedAt);
