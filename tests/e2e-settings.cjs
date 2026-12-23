@@ -28,6 +28,13 @@ const openSettings = async (p, tab) => { await go(p, 'settings'); await p.click(
   await O.waitForSelector('#hhHName'); ck('no Settings menu before there is a household', !(await menu(O, 'settings').isVisible()));
   await O.fill('#hhHName', 'Flat'); await O.click('#hhCreate'); await O.waitForSelector('#hhMembers');
   ck('owner sees the Settings menu', await menu(O, 'settings').isVisible());
+  for (const width of [320, 360, 390]) {
+    await O.setViewportSize({ width, height: 800 });
+    const bar = await O.evaluate(() => { const links = [...document.querySelectorAll('.menu-link')].filter(e => !e.closest('[hidden]')).map(e => e.getBoundingClientRect()); const ul = document.querySelector('.menu-list');
+      return { n: links.length, onScreen: links.every(r => r.left >= -0.5 && r.right <= innerWidth + 0.5), swipe: ul.scrollWidth > ul.clientWidth + 1, tap: Math.min(...links.map(r => Math.min(r.width, r.height))) }; });
+    ck(width + 'px: all 8 menu items on screen without swiping, 44px targets', bar.n === 8 && bar.onScreen && !bar.swipe && bar.tap >= 44, JSON.stringify(bar));
+  }
+  await O.setViewportSize({ width: 390, height: 900 });
   await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
   const R = await person(ctx, 'Ravi', await O.inputValue('#hhInviteLink'));
   await R.click('#hhAcceptJoin'); await R.waitForSelector('#hhMembers');

@@ -95,6 +95,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 
 /* Access control */
 .access-notice { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 420px); background: #19734a; color: #f2fbf6; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+@media(max-width:680px){ .access-notice { bottom: calc(116px + env(safe-area-inset-bottom)); } }
 .access-notice[hidden] { display: none; }
 .hh-access { border: 1px solid #cfe5d8; border-radius: 10px; margin: 8px 0; padding: 6px 10px 10px; }
 .hh-access legend { font-weight: 700; padding: 0 6px; }

@@ -11,6 +11,13 @@
 .menu-link:focus-visible{outline:3px solid #8fd1ae;outline-offset:1px}
 .menu-link[aria-current="page"]{background:#e8f5ed;color:var(--primary)}
 .hh-toast{bottom:84px}
+/* Narrower than the single row needs: wrap into two rows of four, so every item (Settings included) is on screen without swiping. */
+@media(max-width:680px){
+  .menu-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;overflow:visible;padding:4px 6px}
+  .menu-link{min-width:0;min-height:44px;padding:4px 2px}
+  .app{padding-bottom:calc(136px + env(safe-area-inset-bottom))}
+  .hh-toast{bottom:calc(116px + env(safe-area-inset-bottom))}
+}
 
 .wk{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
 .wk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border)}
