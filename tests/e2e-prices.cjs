@@ -1,6 +1,7 @@
 // Customisable meal prices (Playwright + Microsoft Edge). Needs the site at http://localhost:8765/ and `npm i playwright-core`.
 // Run: node tests/e2e-prices.cjs
 const { chromium } = require('playwright-core');
+const { clickMenu } = require('./menu-helper.cjs');
 const URL = 'http://localhost:8765/';
 let pass = 0, fail = 0;
 const ck = (name, ok, extra) => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
@@ -38,7 +39,7 @@ const MEALS = { '2026-12': { '2026-12-01': { afternoon: true, evening: true }, '
   await p.click('#priceReset');
   ck('reset restores 70/80', (await p.inputValue('#priceA')) === '70' && (await txt('#grandTotal')) === '₹220');
   await p.fill('#priceA', '100'); await p.fill('#priceE', '120'); await p.click('#priceForm button[type=submit]');
-  await p.click('a[href="#home"]'); await p.waitForTimeout(200);
+  await clickMenu(p, 'home'); await p.waitForTimeout(200);
   ck('Home dashboard uses the new price (100+120+100 = 320)', /320/.test(await txt('#dash, .dash, [data-screen="home"]')), '');
   await p.evaluate(() => localStorage.setItem('food_meal_prices_v1', '{bad'));
   await p.reload(); await p.waitForSelector('.menu-bar');

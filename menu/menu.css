@@ -1,23 +1,27 @@
-/* Bottom menu + per-field screens + Food week view. Additive, menu- / wk- prefixed. Same palette as the tracker. */
-.app{padding-bottom:96px}
+/* Menu + per-field screens + Food week view. Additive, menu- / wk- prefixed. Same palette as the tracker. */
 [data-screen][hidden]{display:none!important}
-.menu-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid var(--border);box-shadow:0 -6px 20px rgba(20,50,35,.08);padding-bottom:env(safe-area-inset-bottom)}
-.menu-list{display:flex;gap:4px;overflow-x:auto;max-width:980px;margin:0 auto;padding:6px 8px;list-style:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.menu-list::-webkit-scrollbar{display:none}
-.menu-list li{flex:1 0 auto}
-.menu-link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:64px;min-height:48px;padding:6px 10px;border-radius:12px;font-size:11px;font-weight:650;color:var(--muted);text-decoration:none;white-space:nowrap}
-.menu-link .menu-ico{font-size:18px;line-height:1}
+/* Top bar with the menu button, and the side drawer it opens. */
+:root{--topbar-h:54px}
+html{scroll-padding-top:calc(var(--topbar-h) + 76px)}
+body{padding-top:var(--topbar-h)}
+body.menu-open{overflow:hidden}
+.menu-bar{position:fixed;left:0;right:0;top:0;height:var(--topbar-h);z-index:40;display:flex;align-items:center;gap:8px;padding:0 10px;background:#fff;border-bottom:1px solid var(--border)}
+.menu-btn{font:inherit;font-size:22px;line-height:1;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--text);cursor:pointer}
+.menu-btn:hover{background:#f2f7f4}
+.menu-title{font-size:17px;font-weight:750}
+.menu-backdrop{position:fixed;inset:0;z-index:60;background:rgba(10,30,20,.42)}
+.menu-drawer{position:fixed;left:0;top:0;bottom:0;z-index:61;width:min(280px,84vw);overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:10px 0 30px rgba(0,0,0,.2);padding:14px 10px calc(14px + env(safe-area-inset-bottom));transform:translateX(-110%);visibility:hidden;transition:transform .18s ease,visibility 0s linear .18s}
+.menu-drawer.open{transform:none;visibility:visible;transition:transform .18s ease}
+.menu-head{padding:6px 12px 10px;border-bottom:1px solid #edf1ee}
+.menu-head strong{display:block;font-size:19px}
+.menu-sub{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.menu-group h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 12px 4px}
+.menu-list{list-style:none;margin:0;padding:0}
+.menu-link{display:flex;align-items:center;gap:14px;min-height:46px;padding:8px 12px;border-radius:12px;font-size:15px;font-weight:650;color:var(--text);text-decoration:none}
+.menu-link .menu-ico{font-size:19px;line-height:1;width:24px;text-align:center}
 .menu-link:hover{background:#f2f7f4}
-.menu-link:focus-visible{outline:3px solid #8fd1ae;outline-offset:1px}
+.menu-link:focus-visible,.menu-btn:focus-visible{outline:3px solid #8fd1ae;outline-offset:1px}
 .menu-link[aria-current="page"]{background:#e8f5ed;color:var(--primary)}
-.hh-toast{bottom:84px}
-/* Narrower than the single row needs: wrap into two rows of four, so every item (Settings included) is on screen without swiping. */
-@media(max-width:680px){
-  .menu-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;overflow:visible;padding:4px 6px}
-  .menu-link{min-width:0;min-height:44px;padding:4px 2px}
-  .app{padding-bottom:calc(136px + env(safe-area-inset-bottom))}
-  .hh-toast{bottom:calc(116px + env(safe-area-inset-bottom))}
-}
 
 .wk{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
 .wk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border)}

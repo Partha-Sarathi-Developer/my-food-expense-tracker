@@ -1,14 +1,14 @@
 // Owner Settings screen, end to end in Demo mode. Needs Edge + playwright-core and the site at http://localhost:8765/.
 // Run: node tests/e2e-settings.cjs
 const { chromium } = require('playwright-core');
+const { clickMenu, menuHas } = require('./menu-helper.cjs');
 const URL = process.env.BASE || 'http://localhost:8765/';
 let pass = 0, fail = 0;
 const ck = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); ok ? pass++ : fail++; };
 const NOCFG = r => r.fulfill({ contentType: 'text/javascript', body: 'export const firebaseConfig = null;' });
 const until = async (p, fn, arg) => { try { await p.waitForFunction(fn, arg, { timeout: 5000 }); return true; } catch (e) { return false; } };
-const menu = (p, id) => p.locator('a.menu-link[href="#' + id + '"]');
 const text = (p, sel) => p.locator(sel).first().textContent();
-const go = async (p, id) => { await menu(p, id).click(); await p.waitForTimeout(150); };
+const go = async (p, id) => { await clickMenu(p, id); await p.waitForTimeout(150); };
 
 async function person(ctx, name, link) {
   const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message)); p.on('dialog', d => d.accept());
@@ -25,20 +25,13 @@ const openSettings = async (p, tab) => { await go(p, 'settings'); await p.click(
   const ctx = await b.newContext({ viewport: { width: 390, height: 900 } });
 
   const O = await person(ctx, 'Olive');
-  await O.waitForSelector('#hhHName'); ck('no Settings menu before there is a household', !(await menu(O, 'settings').isVisible()));
+  await O.waitForSelector('#hhHName'); ck('no Settings menu before there is a household', !(await menuHas(O, 'settings')));
   await O.fill('#hhHName', 'Flat'); await O.click('#hhCreate'); await O.waitForSelector('#hhMembers');
-  ck('owner sees the Settings menu', await menu(O, 'settings').isVisible());
-  for (const width of [320, 360, 390]) {
-    await O.setViewportSize({ width, height: 800 });
-    const bar = await O.evaluate(() => { const links = [...document.querySelectorAll('.menu-link')].filter(e => !e.closest('[hidden]')).map(e => e.getBoundingClientRect()); const ul = document.querySelector('.menu-list');
-      return { n: links.length, onScreen: links.every(r => r.left >= -0.5 && r.right <= innerWidth + 0.5), swipe: ul.scrollWidth > ul.clientWidth + 1, tap: Math.min(...links.map(r => Math.min(r.width, r.height))) }; });
-    ck(width + 'px: all 8 menu items on screen without swiping, 44px targets', bar.n === 8 && bar.onScreen && !bar.swipe && bar.tap >= 44, JSON.stringify(bar));
-  }
-  await O.setViewportSize({ width: 390, height: 900 });
+  ck('owner sees the Settings menu', await menuHas(O, 'settings'));
   await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
   const R = await person(ctx, 'Ravi', await O.inputValue('#hhInviteLink'));
   await R.click('#hhAcceptJoin'); await R.waitForSelector('#hhMembers');
-  ck('tenant has no Settings menu', !(await menu(R, 'settings').isVisible()));
+  ck('tenant has no Settings menu', !(await menuHas(R, 'settings')));
   await R.evaluate(() => { location.hash = '#settings'; });
   ck('tenant cannot open #settings', await until(R, () => document.body.getAttribute('data-screen') === 'home') && (await R.locator('#appSettings').textContent()) === '');
 
@@ -47,7 +40,7 @@ const openSettings = async (p, tab) => { await go(p, 'settings'); await p.click(
   ck('five switches, all on', (await O.locator('[data-menu]').count()) === 5 && (await O.locator('[data-menu]:checked').count()) === 5);
   await O.locator('[data-menu=electricity]').uncheck();
   ck('switched-off menu disappears for the owner', await until(O, () => document.querySelector('a.menu-link[href="#electricity"]').parentElement.hidden));
-  for (const id of ['food', 'rent', 'act', 'other', 'household', 'settings']) ck('  ' + id + ' menu unaffected', await menu(O, id).isVisible());
+  for (const id of ['food', 'rent', 'act', 'other', 'household', 'settings']) ck('  ' + id + ' menu unaffected', await menuHas(O, id));
   ck('and for the tenant, live', await until(R, () => document.querySelector('a.menu-link[href="#electricity"]').parentElement.hidden));
   ck('its Household bill card is hidden too', await R.locator('.hh-bill[data-cat=electricity]').evaluate(e => e.hidden));
   await go(O, 'home');

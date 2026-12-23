@@ -1,12 +1,13 @@
 // Owner-based access control, end to end in Demo mode (every page is a separate person; same rules logic as firestore.rules).
 // Needs Edge + playwright-core. Run: node tests/e2e-access.cjs   (BASE=http://127.0.0.1:PORT/ to point at another server)
 const { chromium } = require('playwright-core');
+const { clickMenu, menuHas } = require('./menu-helper.cjs');
 const URL = process.env.BASE || 'http://localhost:8765/';
 let pass = 0, fail = 0;
 const ck = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); ok ? pass++ : fail++; };
 const NOCFG = r => r.fulfill({ contentType: 'text/javascript', body: 'export const firebaseConfig = null;' });
 const until = async (page, fn, arg, ms = 5000) => { try { await page.waitForFunction(fn, arg, { timeout: ms }); return true; } catch (e) { return false; } };
-const menuVisible = (p, id) => p.locator('a.menu-link[href="#' + id + '"]').isVisible();
+const menuVisible = menuHas;
 const screenOf = p => p.evaluate(() => document.body.getAttribute('data-screen'));
 
 async function person(ctx, name, link) {
@@ -68,32 +69,32 @@ async function setAccess(owner, who, mod, level) {
   ck('Mia (view only): save button disabled', await rentSave.isDisabled());
   ck('Mia (view only): amount field disabled', await M.locator('#b-rent-total').isDisabled());
   ck('Mia (view only): sees the explanation', /View only/.test(await M.locator('.hh-bill[data-cat=rent]').innerText()));
-  await R.click('a.menu-link[href="#household"]'); await R.click('#tab-bills'); await R.fill('#b-rent-total', '9000'); await R.locator('.hh-bill[data-cat=rent] [data-f=save]').click();
+  await clickMenu(R, 'household'); await R.click('#tab-bills'); await R.fill('#b-rent-total', '9000'); await R.locator('.hh-bill[data-cat=rent] [data-f=save]').click();
   ck('Ravi (edit): can save the rent', await until(R, () => /rent saved|Room Rent saved/i.test(document.getElementById('hhToast').innerText)) || /9,?000/.test(await R.locator('.hh-bill[data-cat=rent] [data-f=amount]').innerText()));
   ck('REAL-TIME: Mia sees the rent Ravi saved', await until(M, () => /9,?000/.test(document.querySelector('.hh-bill[data-cat=rent] [data-f=amount]').innerText)));
 
   console.log('== real-time changes by the owner');
-  await R.click('a.menu-link[href="#electricity"]');
+  await clickMenu(R, 'electricity');
   ck('Ravi is on the Electricity screen', (await screenOf(R)) === 'electricity');
   await setAccess(O, 'Ravi', 'electricity', 'off');
-  ck('REAL-TIME: electricity disappears from Ravi menu', await until(R, () => document.querySelector('a.menu-link[href="#electricity"]').offsetParent === null));
+  ck('REAL-TIME: electricity disappears from Ravi menu', await until(R, () => document.querySelector('a.menu-link[href="#electricity"]').parentElement.hidden));
   ck('REAL-TIME: Ravi is moved to Home from the hidden screen', await until(R, () => document.body.getAttribute('data-screen') === 'home'));
   ck('REAL-TIME: Ravi is told his access changed', /access/i.test(await R.locator('#accessNotice').innerText()));
   ck('Ravi: electricity card hidden in Household', await R.locator('.hh-bill[data-cat=electricity]').isHidden());
   ck('Mia is not affected by changes to Ravi', await menuVisible(M, 'electricity'));
   await setAccess(O, 'Ravi', 'electricity', 'view');
-  ck('REAL-TIME: electricity returns for Ravi (view only)', await until(R, () => document.querySelector('a.menu-link[href="#electricity"]').offsetParent !== null));
+  ck('REAL-TIME: electricity returns for Ravi (view only)', await until(R, () => !document.querySelector('a.menu-link[href="#electricity"]').parentElement.hidden));
   await setAccess(O, 'Ravi', 'food', 'edit');
-  ck('REAL-TIME: Food menu appears for Ravi', await until(R, () => document.querySelector('a.menu-link[href="#food"]').offsetParent !== null));
-  await R.click('a.menu-link[href="#household"]'); await R.click('#tab-food');
+  ck('REAL-TIME: Food menu appears for Ravi', await until(R, () => !document.querySelector('a.menu-link[href="#food"]').parentElement.hidden));
+  await clickMenu(R, 'household'); await R.click('#tab-food');
   ck('Ravi now sees the owner food entry', await until(R, () => /Owner groceries/.test(document.getElementById('foodList').innerText)));
-  await R.click('a.menu-link[href="#food"]');
+  await clickMenu(R, 'food');
   ck('Ravi is on the Food screen', (await screenOf(R)) === 'food');
   await setAccess(O, 'Ravi', 'food', 'off');
   ck('REAL-TIME: revoking food while Ravi is on it moves him away', await until(R, () => document.body.getAttribute('data-screen') === 'home'));
   ck('Ravi: owner food gone from his Household view again', !(await R.locator('body').innerText()).includes('Owner groceries'));
   await setAccess(O, 'Ravi', 'food', 'view');
-  await R.click('a.menu-link[href="#household"]');
+  await clickMenu(R, 'household');
   await until(R, () => document.getElementById('tab-food').offsetParent !== null);
   await R.click('#tab-food');
   ck('food "view only": form hidden, list visible', (await R.locator('#foodForm').isHidden()) && /Owner groceries/.test(await R.locator('#foodList').innerText()));
@@ -106,12 +107,12 @@ async function setAccess(owner, who, mod, level) {
   ck('Ravi still has no food edit after the attempt', await R.locator('#foodForm').isHidden());
 
   console.log('== one control for the Food menu of all roommates');
-  await O.click('a.menu-link[href="#household"]');
+  await clickMenu(O, 'household');
   if (!(await O.locator('#hhFoodAll').isVisible())) await O.click('#hhAccess summary');
   await O.selectOption('#hhFoodAll', 'view'); await O.click('#hhFoodAllBtn');
-  ck('Food menu for all roommates: Mia gets it live', await until(M, () => document.querySelector('a.menu-link[href="#food"]').offsetParent !== null));
+  ck('Food menu for all roommates: Mia gets it live', await until(M, () => !document.querySelector('a.menu-link[href="#food"]').parentElement.hidden));
   await O.selectOption('#hhFoodAll', 'off'); await O.click('#hhFoodAllBtn');
-  ck('Food menu for all roommates: hidden again live', await until(M, () => document.querySelector('a.menu-link[href="#food"]').offsetParent === null));
+  ck('Food menu for all roommates: hidden again live', await until(M, () => document.querySelector('a.menu-link[href="#food"]').parentElement.hidden));
   ck('invite: Food checkbox is off by default', !(await O.locator('#hhInviteFood').isChecked()));
 
   console.log('== sessions: signing out clears the restrictions (personal use is untouched)');

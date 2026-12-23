@@ -2,6 +2,7 @@
 // Runs the Demo-mode household flow with three people (pages). Run: node tests/e2e-household.cjs
 // Multi-roommate test of the household feature in Demo mode: each page is a separate person.
 const { chromium } = require('playwright-core');
+const { clickMenu } = require('./menu-helper.cjs');
 const URL = 'http://localhost:8765/';
 require('fs').mkdirSync('screenshots', { recursive: true });
 let pass = 0, fail = 0;
@@ -30,11 +31,11 @@ async function newPerson(ctx, name, link) {
   const A = await newPerson(ctx, 'Asha');
   ck('personal tracker rows render', (await A.locator('#rows .row').count()) > 15);
   const before = await text(A, '#grandTotal');
-  await A.click('a[href="#food"]');
+  await clickMenu(A, 'food');
   await A.locator('#rows input[type=checkbox]').first().check();
   ck('ticking a meal still updates the personal total', (await text(A, '#grandTotal')) !== before);
   ck('existing bills section still present', await A.locator('#rentAmount').count() === 1);
-  await A.click('a[href="#household"]');
+  await clickMenu(A, 'household');
 
   console.log('== create household and invite');
   await A.waitForSelector('#hhHName');
