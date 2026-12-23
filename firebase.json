@@ -20,6 +20,8 @@
     "ignore": [
       "firebase.json",
       "**/.*",
+      "**/.*/**",
+      "**/gha-creds-*.json",
       "**/node_modules/**",
       "tests/**",
       ".github/**",
@@ -27,7 +29,9 @@
       "package.json",
       "package-lock.json",
       "firestore.rules",
-      "firestore-debug.log",
+      "**/*.log",
+      "screenshots/**",
+      "hh-*.png",
       "tools/**"
     ],
     "cleanUrls": true,

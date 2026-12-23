@@ -86,6 +86,7 @@ Each member can also download their own data (Household > Download my data). Tha
 | 3 | 2 | Accounts and interface: ownership transfer, leave, delete account, month lock, share weights, owner settings |
 | 4 | 2 | Settings validated: currency, number format and default split rule limited to the supported lists |
 | 5 | 2 | Rollout: optional pilot gate on creating households (config/rollout, pilotEmails), pilot feedback notes |
+| 8 | 3 | Bug fixes: View-only Food still lets a person save their own meal ticks; a returning member needs a text display name; the owner can remove but not re-activate a member; share weights limited to whole numbers 1 to 20 |
 | 7 | 3 | Owner Settings screen: households/{id}/settings/app (menu switches, field names) and households/{id}/rates/{month} (standard amounts), owner-only writes; a switched-off menu refuses new or changed entries |
 | 6 | 3 | Owner-based access control: per-tenant modules (food, rent, water, electricity, internet = off/view/edit) on members/{uid}.modules and on invites; owner-only writes; food and each bill gated by level; personal meal sync follows the food setting |
 

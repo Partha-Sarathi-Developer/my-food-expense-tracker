@@ -4,13 +4,16 @@
 export const CATEGORIES = ['rent', 'water', 'electricity', 'act'];
 export const DEFAULTS = { rentPaise: 700000, waterPaise: 30000, electricityRatePaise: 800, actQuarterPaise: 247446, actCycleMonths: 3 };
 
-// Rupees (number or string such as "2,474.46") -> integer paise, or NaN when invalid.
+// Rupees (number or string such as "2,474.46" or "12,50") -> integer paise, or NaN when invalid.
+// The shape decides, not the chosen number format: a final "." or "," followed by one or two digits is the decimal mark,
+// and the other character may only group thousands (1,234.50, 1.234,50, 1,00,000). Anything else is refused.
 export function toPaise(value) {
   if (value === null || value === undefined) return NaN;
-  const s = String(value).replace(/[,\s₹$€£]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
-  const [r, p = ''] = s.split('.');
-  return Number(r) * 100 + Number((p + '00').slice(0, 2));
+  const s = String(value).replace(/[\s₹$€£]/g, '');
+  const [, whole, mark, decimals = ''] = /^(.*?)(?:([.,])(\d{1,2}))?$/.exec(s);
+  const sep = mark === ',' ? '\\.' : ',';
+  if (!new RegExp(`^(\\d+|\\d{1,3}(${sep}\\d{3})+|\\d{1,2}(${sep}\\d{2})+${sep}\\d{3})$`).test(whole)) return NaN;
+  return Number(whole.replace(/[.,]/g, '')) * 100 + Number((decimals + '00').slice(0, 2));
 }
 
 // Household display settings. Money is always stored as integer minor units (paise); only the display changes.

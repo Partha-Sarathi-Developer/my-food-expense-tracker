@@ -14,6 +14,20 @@ test('toPaise parses rupees safely', () => {
   assert.ok(Number.isNaN(toPaise('')));
 });
 
+test('toPaise reads a comma as the decimal mark when one or two digits follow it', () => {
+  assert.equal(toPaise('12,50'), 1250);
+  assert.equal(toPaise('12,5'), 1250);
+  assert.equal(toPaise('300,75 €'), 30075);
+  assert.equal(toPaise('1.234,50'), 123450);
+  assert.equal(toPaise('1,234'), 123400);        // three digits: a thousands separator
+  assert.equal(toPaise('1,00,000'), 10000000);   // Indian grouping
+  assert.equal(toPaise('$1,234.50'), 123450);
+  assert.equal(toPaise('1,23'), 123);
+  for (const bad of ['12,3456', '1,0000', '1,234,50', '1.234.50', '.5', '5.', '12,50,000.999']) {
+    assert.ok(Number.isNaN(toPaise(bad)), bad);
+  }
+});
+
 test('fmt formats Indian grouping and sign', () => {
   assert.equal(fmt(247446), '₹2,474.46');
   assert.equal(fmt(0), '₹0.00');

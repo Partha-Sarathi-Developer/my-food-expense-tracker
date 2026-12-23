@@ -3,3 +3,4 @@ firestore-debug.log
 *.log
 hh-*.png
 screenshots/
+gha-creds-*.json

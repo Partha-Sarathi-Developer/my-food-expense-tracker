@@ -4,28 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TenantTrack</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2319734a'/%3E%3Cpath d='M16 7l10 9h-3v9h-5v-6h-4v6H9v-9H6z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#f4f7f5;--card:#fff;--text:#17231d;--muted:#6b756f;--primary:#19734a;--border:#dfe7e2;--danger:#c94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .app{max-width:980px;margin:auto;padding:24px 16px 40px}h1{margin:0 0 6px;font-size:clamp(25px,5vw,36px)}.subtitle{margin:0;color:var(--muted)}
-.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select,.download-button{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.download-button{color:#fff;background:var(--primary);border-color:var(--primary)}.download-button:hover{background:#145c3b}.dl-pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:linear-gradient(135deg,#19734a,#22a066);color:#fff;font:inherit;font-weight:650;box-shadow:0 6px 16px rgba(25,115,74,.3);cursor:pointer;transition:transform .15s,box-shadow .15s}.dl-pill:hover{box-shadow:0 10px 22px rgba(25,115,74,.4);transform:translateY(-1px)}.dl-pill:active{transform:translateY(1px)}.dl-pill:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}.hist-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.hist-head h3{margin:0!important}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0}select,.download-button{font:inherit;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}.download-button{color:#fff;background:var(--primary);border-color:var(--primary)}.download-button:hover{background:#145c3b}.dl-pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:linear-gradient(135deg,#19734a,#22a066);color:#fff;font:inherit;font-weight:650;box-shadow:0 6px 16px rgba(25,115,74,.3);cursor:pointer;transition:transform .15s,box-shadow .15s}.dl-pill:hover{box-shadow:0 10px 22px rgba(25,115,74,.4);transform:translateY(-1px)}.dl-pill:active{transform:translateY(1px)}.dl-pill:focus-visible{outline:3px solid var(--focus);outline-offset:2px}.hist-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.hist-head h3{margin:0!important}
 .status-badge{font-size:13px;color:var(--primary);font-weight:600;background:#e8f5ed;padding:8px 12px;border-radius:8px;border:1px solid #c8ebda}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08)}.label{color:var(--muted);font-size:13px;margin-bottom:7px}.value{font-size:25px;font-weight:750}.total{background:var(--primary);color:#fff;border-color:var(--primary)}.total .label{color:#d9f0e4}
-.tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
+.tracker{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden}.tracker-head{padding:18px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.tracker-head h2{font-size:18px;margin:0}.note{font-size:12px;color:var(--muted)}
 .row{display:grid;grid-template-columns:1.1fr .8fr 1fr 1fr .7fr;align-items:center;padding:15px 20px;border-bottom:1px solid #edf1ee;gap:10px}.row:last-child{border-bottom:0}.row.header{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}.day{font-weight:650}.date{color:var(--muted);font-size:13px}.food-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}.food-toggle input{width:19px;height:19px;accent-color:var(--primary);cursor:pointer}.amount{font-weight:700;text-align:right}
 /* Month History: tile grid matching the stat cards (same radius, border, shadow, green palette) */
 .history-section{margin-top:24px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
 .history-section h3{margin:0 0 14px;font-size:18px;display:flex;align-items:center;gap:8px}
 .history-section h3 small{font-size:12px;font-weight:600;color:var(--muted)}
 .history-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.history-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:14px 16px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s;display:flex;flex-direction:column;gap:2px;position:relative;box-shadow:0 4px 14px rgba(20,50,35,.05)}
+.history-card{font:inherit;text-align:left;color:var(--text);background:#fff;border:1px solid var(--border);border-radius:16px;padding:14px 16px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s;display:flex;flex-direction:column;gap:2px;position:relative;box-shadow:0 4px 14px rgba(20,50,35,.05)}
 .history-card:hover{border-color:var(--primary);transform:translateY(-2px);box-shadow:0 10px 24px rgba(20,50,35,.12)}
 .history-card .h-month{font-weight:700;font-size:14px}
 .history-card .h-year{font-size:12px;color:var(--muted)}
 .history-amount{font-size:20px;font-weight:750;color:var(--primary);margin-top:8px}
 .history-card .h-meta{font-size:11px;color:var(--muted)}
 .history-card .h-chip{position:absolute;bottom:14px;right:14px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--primary);background:#e8f5ed;border:1px solid #c8ebda;border-radius:999px;padding:2px 8px}
-.history-card.empty{background:#fafcfb}.history-card.empty .history-amount{color:#a3ada7}
+.history-card.empty{background:#fafcfb}.history-card.empty .history-amount{color:var(--muted)}
 .history-card.active{background:var(--primary);border-color:var(--primary);color:#fff}
 .history-card.active .h-year,.history-card.active .h-meta{color:#d9f0e4}
 .history-card.active .history-amount{color:#fff}
@@ -39,12 +40,12 @@
 .bills-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(20,50,35,.08);min-width:0}
 .bills-card h4{margin:0 0 12px;font-size:15px}
 .bills-line{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;color:var(--muted)}
-.bills-line strong{color:var(--text)}
+.bills-line strong{color:var(--text)}.bills-line[hidden]{display:none}
 .bills-total{display:flex;justify-content:space-between;gap:10px;margin-top:8px;padding-top:10px;border-top:1px solid var(--border);font-weight:750;font-size:18px;color:var(--primary)}
 .bills-card fieldset{border:0;margin:0;padding:0;min-width:0}.bills-card legend{padding:0;margin:0 0 10px;font-size:15px;font-weight:700}
 .bills-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 .bills-field input{font:inherit;color:var(--text);min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;width:100%}
-.bills-field input:focus-visible,.bills-btn:focus-visible,.bills-del:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.bills-field input:focus-visible,.bills-btn:focus-visible,.bills-del:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .bills-field input[aria-invalid="true"]{border-color:var(--danger)}
 .bills-err{color:var(--danger);font-size:12px}
 .bills-warn{background:#fff7e6;border:1px solid #f1d9a6;color:#7a5200;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
@@ -63,9 +64,9 @@
 .comb-chip.up{background:#fdecec;color:#a33a3a;border-color:#f3c9c9}.comb-chip.down{background:#e8f5ed;color:#19734a;border-color:#c8ebda}
 .comb-rows{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
 .comb-row{display:block;width:100%;text-align:left;font:inherit;color:var(--text);background:#fafcfb;border:1px solid var(--border);border-radius:12px;padding:10px 12px;cursor:pointer;min-height:44px}
-.comb-row:hover{border-color:var(--primary)}.comb-row:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.comb-row:hover{border-color:var(--primary)}.comb-row:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .comb-row-top{display:flex;justify-content:space-between;gap:10px;font-size:14px}.comb-row-top .comb-amt{font-weight:700}
-.comb-row.missing .comb-amt{color:#a3ada7;font-weight:600}
+.comb-row.missing .comb-amt{color:var(--muted);font-weight:600}
 .comb-bar{display:block;height:6px;border-radius:999px;background:#e8f5ed;margin-top:8px;overflow:hidden}.comb-bar>span{display:block;height:100%;background:var(--primary);border-radius:999px}
 .comb-note{font-size:12px;color:var(--muted);margin-top:10px}
 </style>
@@ -74,9 +75,9 @@
 <link rel="stylesheet" href="menu/theme.css">
 </head>
 <body>
-<div class="app">
+<main class="app">
 <h1 data-screen="home"><span aria-hidden="true">🏠</span> TenantTrack</h1>
-<p class="subtitle" data-screen="home">Track room rent, bills, daily meals and roommate splits in one place. Your data saves on this device and syncs live when you sign in. Settle up with roommates in a few taps.</p>
+<p class="subtitle" data-screen="home">Track room rent, bills, daily meals and roommate splits in one place. Meal ticks and Household data sync when you sign in. Personal bills and meal prices stay on this device. Settle up with roommates in a few taps.</p>
 
 <div class="controls" data-screen="home food rent electricity act other history household">
   <strong class="screen-title" id="screenTitle" aria-live="polite"></strong>
@@ -85,7 +86,7 @@
 </div>
 
 <!-- Heading and short description for every screen except Home (text is set by menu/menu.js) -->
-<header class="page-head" id="pageHead" data-screen="food rent electricity act other household">
+<header class="page-head" id="pageHead" data-screen="food rent electricity act other household settings">
   <h1 id="pageHeadTitle"></h1>
   <p id="pageHeadDesc"></p>
 </header>
@@ -128,7 +129,7 @@
   <div class="comb-total" id="combTotal" aria-live="polite"></div>
   <span class="comb-chip" id="combChip"></span>
   <ul class="comb-rows" id="combRows"></ul>
-  <div class="comb-note">Includes food, room rent + water, electricity, ACT Fibre monthly share (₹2,474.46 ÷ 3) and other expenses.</div>
+  <div class="comb-note" id="combNote"></div>
 </section>
 
 <section class="bills-section" data-screen="rent electricity act other" aria-labelledby="billsHeading">
@@ -185,7 +186,7 @@
 <section class="hh" id="household" data-screen="household" aria-labelledby="hhHeading"><div class="hh-top"><h3 id="hhHeading">Household &middot; Roommates</h3></div><p class="hh-sub">Loading household sharing...</p></section>
 
 <div class="footer">Your personal meal ticks above are saved in this browser using LocalStorage. Shared household data is stored centrally and syncs live when you are signed in.</div>
-</div>
+</main>
 
 <script>
 // Meal prices are customisable per user (saved in this browser). Defaults are the original 70 / 80.
@@ -204,15 +205,24 @@ function mealPrice(monthKey, meal) {
   return p === null ? (meal === 'afternoon' ? AFTERNOON_PRICE : EVENING_PRICE) : p / 100;
 }
 function fieldLabel(key, fallback) { return (window.appConfig && window.appConfig.label(key)) || fallback; }
+const mealName = meal => fieldLabel(meal, meal === 'afternoon' ? 'Afternoon' : 'Evening');
 function paintFieldNames(monthKey) {
-  const a = fieldLabel('afternoon', 'Afternoon'), e = fieldLabel('evening', 'Evening');
+  const a = mealName('afternoon'), e = mealName('evening');
   const set = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
   set('#afternoonName', a); set('#eveningName', e); set('#colAfternoon', a); set('#colEvening', e); set('#priceAName', a); set('#priceEName', e);
-  const owned = !!window.appConfig && (window.appConfig.amount(monthKey, 'afternoon') !== null || window.appConfig.amount(monthKey, 'evening') !== null);
-  document.querySelectorAll('#priceForm label, #priceForm button').forEach(el => { el.hidden = owned; });
-  set('#priceOwned', owned ? a + ' = ₹' + mealPrice(monthKey, 'afternoon') + ' · ' + e + ' = ₹' + mealPrice(monthKey, 'evening') + ' (set by the household owner)' : '');
+  // Each price is the owner's or your own, separately: only an owner-set box is replaced by the note.
+  const owns = meal => !!window.appConfig && window.appConfig.amount(monthKey, meal) !== null;
+  const ownA = owns('afternoon'), ownE = owns('evening');
+  document.getElementById('priceA').parentElement.hidden = ownA;
+  document.getElementById('priceE').parentElement.hidden = ownE;
+  document.querySelectorAll('#priceForm button').forEach(el => { el.hidden = ownA && ownE; });
+  const notes = [[ownA, a, 'afternoon'], [ownE, e, 'evening']].filter(n => n[0]).map(n => n[1] + ' = ₹' + mealPrice(monthKey, n[2]));
+  set('#priceOwned', notes.length ? notes.join(' · ') + ' (set by the household owner)' : '');
 }
 const KEY = 'weekday_food_expense_tracker_v4';
+const BILLS_KEY = 'weekday_food_expense_tracker_bills_v1';   // written by the bills script below; the month list reads it too
+// Days ticked or unticked on this device that may not be in the account yet (household/meals-sync.js reads and clears this).
+const DIRTY_KEY = 'tt_meals_dirty_v1';
 const monthSelect = document.getElementById('month');
 const rows = document.getElementById('rows');
 const statusBadge = document.getElementById('statusBadge');
@@ -257,8 +267,19 @@ try {
   if(changed) { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} }
 })();
 
-const now = new Date();
-const currentKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+// The saved copy of an object, or `fallback` when it is missing or unreadable, so a bad read never wipes data.
+function readSaved(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+  } catch (e) { /* unreadable: keep what we have */ }
+  return fallback;
+}
+// Another tab may have saved since this page loaded: take the saved copy before using or changing the ticks.
+function reloadStore() { store = readSaved(KEY, store); }
+
+let now = new Date();
+let currentKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
 
 // True if a month holds at least one ticked meal (null/missing-safe).
 function monthHasData(mKey) {
@@ -278,21 +299,28 @@ function lastSavedMonth() {
   return keys.length ? keys[keys.length - 1] : null;
 }
 
-// Build the month dropdown: every month from the earliest saved month (so old
-// records like Nov 2026 are never dropped) through 12 months after the current one.
-// Months are contiguous and ascending. Called on load and after each save.
+// Every month with ticked meals, meter readings or other expenses, ascending.
+function dataMonthKeys() {
+  const bills = readSaved(BILLS_KEY, {});
+  const billed = Object.keys(bills).filter(k => {
+    const m = bills[k];
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && !!m && (!!(m.electricity && Object.keys(m.electricity).length) || !!(m.otherExpenses && m.otherExpenses.length));
+  });
+  return savedMonthKeys().concat(billed).sort();
+}
+
+// Build the month dropdown: a year back (so shared household months are reachable on any device, even one with no
+// ticks of its own) through 11 months ahead, stretched to take in every month with saved ticks or bills (old
+// records are never dropped) and the one being viewed. Months are contiguous and ascending. Called on load and after each save.
 function buildMonthOptions() {
   let selected = monthSelect.value || currentKey;
-  let saved = savedMonthKeys();
-  let first = new Date(now.getFullYear(), now.getMonth(), 1);
-  if(saved.length) {
-    let [sy, sm] = saved[0].split('-').map(Number);
-    let earliest = new Date(sy, sm - 1, 1);
-    if(earliest < first) first = earliest;
-  }
-  let last = new Date(now.getFullYear(), now.getMonth() + 11, 1);
+  const monthsAway = n => formatDateKey(new Date(now.getFullYear(), now.getMonth() + n, 1)).slice(0, 7);
+  const keys = dataMonthKeys().concat(selected, monthsAway(-12), monthsAway(11)).sort();
+  let [fy, fm] = keys[0].split('-').map(Number);
+  let [ly, lm] = keys[keys.length - 1].split('-').map(Number);
+  let last = new Date(ly, lm - 1, 1);
   monthSelect.innerHTML = '';
-  for(let d = new Date(first); d <= last; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+  for(let d = new Date(fy, fm - 1, 1); d <= last; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
     let o = document.createElement('option');
     o.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
     o.textContent = d.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
@@ -305,6 +333,29 @@ function buildMonthOptions() {
 // Default to the current month (unchanged behaviour).
 monthSelect.value = currentKey;
 buildMonthOptions();
+
+// Called (menu/menu.js) when the page is still open on a later day: move "this month" on, and the view with it
+// if it was showing the old current month.
+function rollMonth() {
+  const today = new Date(), key = formatDateKey(today).slice(0, 7);
+  if(key === currentKey) return;
+  const follow = monthSelect.value === currentKey;
+  now = today;
+  currentKey = key;
+  buildMonthOptions();
+  if(follow) monthSelect.value = key;
+}
+
+// Redrawing a list removes the control that had focus. Call this before redrawing and the result after it: focus
+// goes to the replacement (same data-focus), and only if it was inside that list, so it is never stolen.
+function holdFocus(box) {
+  const id = box.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
+  return () => {
+    if(id === null) return;
+    const again = Array.from(box.querySelectorAll('[data-focus]')).find(el => el.getAttribute('data-focus') === id);
+    if(again) again.focus({ preventScroll: true });
+  };
+}
 
 function getWeekdays(monthKey) {
   let [y, m] = monthKey.split('-').map(Number);
@@ -322,18 +373,25 @@ function formatDateKey(d) {
 }
 
 function renderHistory() {
+  // The dropdown reaches back even with nothing saved; tiles start at the first month that has something.
+  const start = dataMonthKeys().concat(currentKey).sort()[0];
+  const restoreFocus = holdFocus(historyList);
   historyList.innerHTML = '';
   Array.from(monthSelect.options).forEach(opt => {
     let mKey = opt.value;
+    if(mKey < start && mKey !== monthSelect.value) return;
     let mData = store[mKey] || {};
     let monthTotal = 0;
-    
+
     Object.values(mData).forEach(dayObj => {
-      if(dayObj.afternoon) monthTotal += mealPrice(mKey, 'afternoon');
-      if(dayObj.evening) monthTotal += mealPrice(mKey, 'evening');
+      if(dayObj && dayObj.afternoon) monthTotal += mealPrice(mKey, 'afternoon');
+      if(dayObj && dayObj.evening) monthTotal += mealPrice(mKey, 'evening');
     });
 
-    let card = document.createElement('div');
+    let card = document.createElement('button');
+    card.type = 'button';
+    card.setAttribute('aria-pressed', String(mKey === monthSelect.value));
+    card.setAttribute('data-focus', mKey);
     // Classes: active = selected, empty = no records, chip marks the current calendar month
     card.className = 'history-card' + (mKey === monthSelect.value ? ' active' : '') + (monthTotal === 0 ? ' empty' : '');
     let [hy, hm] = mKey.split('-').map(Number);
@@ -349,6 +407,7 @@ function renderHistory() {
     };
     historyList.appendChild(card);
   });
+  restoreFocus();
 }
 
 function render() {
@@ -360,6 +419,7 @@ function render() {
   let monthData = store[currentMonthKey] || {};
 
   document.getElementById('monthTitle').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' }) + ' Food Tracker';
+  const restoreFocus = holdFocus(rows);
   rows.innerHTML = '';
   document.getElementById('dlMonth').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 
@@ -397,16 +457,26 @@ function render() {
       </label>
       <div class="amount">₹${dayTotal}</div>
     `;
+    // The price is the only visible text and is hidden on phones, so name each box (names are set as
+    // attributes, never as HTML: the owner types the meal names).
+    const when = d.toLocaleDateString('en-IN', { weekday: 'short' }) + ' ' + d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    row.querySelectorAll('input').forEach(box => {
+      const meal = box.dataset.meal;
+      box.setAttribute('aria-label', when + ' ' + mealName(meal) + ' ₹' + (meal === 'afternoon' ? priceA : priceE));
+      box.setAttribute('data-focus', dateKey + ' ' + meal);
+    });
     rows.appendChild(row);
   });
+  restoreFocus();
 
   document.getElementById('weekdayCount').textContent = weekdays.length;
   document.getElementById('afternoonTotal').textContent = '₹' + totalA.toLocaleString('en-IN');
   document.getElementById('eveningTotal').textContent = '₹' + totalE.toLocaleString('en-IN');
   document.getElementById('grandTotal').textContent = '₹' + grandTotal.toLocaleString('en-IN');
 
-  if(grandTotal === 0) {
-    statusBadge.textContent = 'No expenses recorded for this month';
+  // This badge is about meals only, and says nothing about them to someone who cannot see Food.
+  if(grandTotal === 0 && (!window.screenAllowed || window.screenAllowed('food'))) {
+    statusBadge.textContent = 'No meals ticked this month';
     statusBadge.style.background = '#f2f4f6';
     statusBadge.style.color = '#5c6873';
     statusBadge.style.borderColor = '#d1d8dd';
@@ -435,26 +505,37 @@ function render() {
   }
 
   rows.querySelectorAll('input').forEach(chk => {
-    chk.onchange = (e) => {
-      let dKey = e.target.dataset.date;
-      let meal = e.target.dataset.meal;
-
-      if(!store[currentMonthKey]) store[currentMonthKey] = {};
-      if(!store[currentMonthKey][dKey]) {
-        store[currentMonthKey][dKey] = { afternoon: false, evening: false };
-      }
-
-      store[currentMonthKey][dKey][meal] = e.target.checked;
-
-      localStorage.setItem(KEY, JSON.stringify(store));
-      window.dispatchEvent(new CustomEvent('meal-saved', { detail: { date: dKey } })); // lets household/meals-sync.js copy the tick to your account
-      buildMonthOptions(); // keep dropdown/history in sync with saved months
-      render();
-    };
+    chk.onchange = (e) => saveTick(e.target.dataset.date, e.target.dataset.meal, e.target.checked);
   });
 
   renderHistory();
 }
+
+// Note the day as changed by the person, so sync can send it even if this happens offline or signed out.
+function markDirty(dateKey) {
+  let days = [];
+  try { days = JSON.parse(localStorage.getItem(DIRTY_KEY) || '[]'); } catch(e) { /* unreadable list: start again */ }
+  if(!Array.isArray(days)) days = [];
+  if(days.indexOf(dateKey) < 0) days.push(dateKey);
+  try { localStorage.setItem(DIRTY_KEY, JSON.stringify(days)); } catch(e) { /* storage full: nothing to add to */ }
+}
+
+// One tick or untick made by the person, in the monthly table or the week view (menu/menu.js).
+function saveTick(dateKey, meal, on) {
+  reloadStore();                              // change only this box, not whatever another tab saved
+  const mKey = dateKey.slice(0, 7);
+  if(!store[mKey] || typeof store[mKey] !== 'object') store[mKey] = {};
+  if(!store[mKey][dateKey]) store[mKey][dateKey] = { afternoon: false, evening: false };
+  store[mKey][dateKey][meal] = on;
+  localStorage.setItem(KEY, JSON.stringify(store));
+  markDirty(dateKey);
+  window.dispatchEvent(new CustomEvent('meal-saved', { detail: { date: dateKey } })); // lets household/meals-sync.js copy the tick to your account
+  buildMonthOptions(); // keep dropdown/history in sync with saved months
+  render();
+}
+
+// Ticks saved by another tab of this app: show them here too.
+window.addEventListener('storage', ev => { if(ev.key === KEY) { reloadStore(); buildMonthOptions(); render(); } });
 
 monthSelect.onchange = render;
 
@@ -492,14 +573,16 @@ function exportToExcel() {
 
 // Hooks used by household/meals-sync.js (sync of personal ticks to your account when signed in).
 const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-window.getLocalMeal = date => { const m = store[date.slice(0, 7)]; const r = m && typeof m === 'object' ? m[date] : null; return { date, afternoon: !!(r && r.afternoon), evening: !!(r && r.evening) }; };
+window.getLocalMeal = date => { reloadStore(); const m = store[date.slice(0, 7)]; const r = m && typeof m === 'object' ? m[date] : null; return { date, afternoon: !!(r && r.afternoon), evening: !!(r && r.evening) }; };
 window.getLocalMeals = () => {
+  reloadStore();
   const out = [];
   Object.keys(store).forEach(mk => { const m = store[mk]; if(!/^\d{4}-\d{2}$/.test(mk) || !m || typeof m !== 'object') return;
     Object.keys(m).forEach(dk => { if(DAY_RE.test(dk) && m[dk] && (m[dk].afternoon || m[dk].evening)) out.push({ date: dk, afternoon: !!m[dk].afternoon, evening: !!m[dk].evening }); }); });
   return out;
 };
 window.applyRemoteMeals = list => {
+  reloadStore();
   let changed = false;
   (list || []).forEach(r => {
     if(!r || !DAY_RE.test(r.date)) return;
@@ -521,6 +604,14 @@ downloadExcel.onclick = exportToExcel;
   const form = document.getElementById('priceForm'), inA = document.getElementById('priceA'), inE = document.getElementById('priceE'), msg = document.getElementById('priceMsg');
   if (!form) return;
   const show = () => { inA.value = AFTERNOON_PRICE; inE.value = EVENING_PRICE; };
+  const owned = input => input.parentElement.hidden;     // set by the household owner: your own price is left as it is
+  window.addEventListener('storage', ev => {             // prices saved in another tab
+    if (ev.key !== PRICE_KEY) return;
+    const p = readSaved(PRICE_KEY, null);
+    if (!p || !validPrice(p.afternoon) || !validPrice(p.evening)) return;
+    AFTERNOON_PRICE = p.afternoon; EVENING_PRICE = p.evening; show(); render();
+    window.dispatchEvent(new CustomEvent('prices-change'));
+  });
   const apply = (a, e, text) => {
     AFTERNOON_PRICE = a; EVENING_PRICE = e;
     try { localStorage.setItem(PRICE_KEY, JSON.stringify({ afternoon: a, evening: e })); } catch (err) { /* still applied for this visit */ }
@@ -530,11 +621,12 @@ downloadExcel.onclick = exportToExcel;
   };
   form.onsubmit = ev => {
     ev.preventDefault();
-    const a = inA.value.trim() === '' ? NaN : Number(inA.value), e = inE.value.trim() === '' ? NaN : Number(inE.value);
+    const read = input => (input.value.trim() === '' ? NaN : Number(input.value));
+    const a = owned(inA) ? AFTERNOON_PRICE : read(inA), e = owned(inE) ? EVENING_PRICE : read(inE);
     if (!validPrice(a) || !validPrice(e)) { msg.textContent = 'Enter whole amounts from 0 to 100000.'; return; }
     apply(a, e, 'Prices saved.');
   };
-  document.getElementById('priceReset').onclick = () => apply(DEFAULT_PRICES.afternoon, DEFAULT_PRICES.evening, 'Prices reset.');
+  document.getElementById('priceReset').onclick = () => apply(owned(inA) ? AFTERNOON_PRICE : DEFAULT_PRICES.afternoon, owned(inE) ? EVENING_PRICE : DEFAULT_PRICES.evening, 'Prices reset.');
   show();
 })();
 render();
@@ -543,7 +635,6 @@ render();
 /* Monthly Bills: rent, electricity, ACT Fibre, other expenses.
    Self-contained and additive: separate storage key; follows the month chosen in the existing tracker. */
 (() => {
-  const BILLS_KEY = 'weekday_food_expense_tracker_bills_v1';
   const RENT = 7000, WATER = 300, RATE = 8, ACT_QUARTER = 2474.46;
 
   const $ = id => document.getElementById(id);
@@ -551,8 +642,13 @@ render();
   // The household owner's amount for a month (in rupees), else the built-in one.
   const std = (key, field, fallback) => { const p = window.appConfig ? window.appConfig.amount(key, field) : null; return p === null ? fallback : p / 100; };
   const rentOf = key => std(key, 'rent', RENT), waterOf = key => std(key, 'water', WATER);
-  const rateOf = key => std(key, 'electricityRate', RATE), actOf = key => std(key, 'actQuarter', ACT_QUARTER);
+  const actOf = key => std(key, 'actQuarter', ACT_QUARTER);
   const menuShown = id => !window.appConfig || window.appConfig.menuOn(id);
+  // Shown = the owner's menu is on and this person may open it (menu/menu.js defines screenAllowed after this script first runs).
+  const shown = id => menuShown(id) && (!window.screenAllowed || window.screenAllowed(id));
+  // Rent and Water share one screen; window.moduleAllowed, when the household code provides it, says which of the two.
+  const mayView = module => !window.moduleAllowed || window.moduleAllowed(module);
+  const rentShown = () => shown('rent') && mayView('rent'), waterShown = () => shown('rent') && mayView('water');
 
   // Money is handled in paise (integers) to avoid floating-point drift; always shown with 2 decimals.
   const toPaise = n => Math.round(n * 100);
@@ -568,14 +664,38 @@ render();
   } catch (err) {
     try { localStorage.setItem(BILLS_KEY + '_corrupt_backup', localStorage.getItem(BILLS_KEY)); } catch (e) {}
   }
-  const save = () => { try { localStorage.setItem(BILLS_KEY, JSON.stringify(bills)); } catch (e) {} };
+  // Re-read before every change, so a save here never writes back an old copy over what another tab saved.
+  const reload = () => { bills = readSaved(BILLS_KEY, bills); };
+  const save = () => {
+    try { localStorage.setItem(BILLS_KEY, JSON.stringify(bills)); } catch (e) {}
+    buildMonthOptions(); renderHistory();                  // a bill can add a month to the list, or remove one
+  };
   const monthData = key => (bills[key] && typeof bills[key] === 'object' ? bills[key] : {});
   const ensure = key => (bills[key] = monthData(key));
+
+  // A bill keeps the rate it was worked out at, so signing out or switching household never changes a saved figure.
+  const unitsOf = e => (isPositive(e.previousReading) && isPositive(e.currentReading) && e.currentReading >= e.previousReading ? e.currentReading - e.previousReading : null);
+  const savedRate = e => {
+    if (isPositive(e.rate)) return e.rate;
+    const units = unitsOf(e);                                  // older records: the rate their stored amount implies
+    return units > 0 && e.billAmount > 0 ? e.billAmount / units : null;
+  };
+  // The owner's rate for the month if one is set, else the bill's own, else the built-in one.
+  const rateOf = key => std(key, 'electricityRate', null) ?? savedRate(monthData(key).electricity || {}) ?? RATE;
 
   // Latest saved month before `key` that has a reading / a bill (used for prefill and comparison).
   const earlierKeys = key => Object.keys(bills).filter(k => /^\d{4}-\d{2}$/.test(k) && k < key).sort().reverse();
   const lastReading = key => { for (const k of earlierKeys(key)) { const r = monthData(k).electricity?.currentReading; if (isPositive(r)) return r; } return null; };
-  const lastBill = key => { for (const k of earlierKeys(key)) { const b = monthData(k).electricity?.billAmount; if (Number.isFinite(b)) return b; } return null; };
+  // The electricity bill of a saved month in paise, or null. Saved readings are priced at the same rate the card shows;
+  // records without usable readings keep their stored amount.
+  const savedBillPaise = key => {
+    const e = monthData(key).electricity;
+    if (!e) return null;
+    const units = unitsOf(e);
+    if (units !== null) return toPaise(units * rateOf(key));
+    return Number.isFinite(e.billAmount) ? toPaise(e.billAmount) : null;
+  };
+  const lastBill = key => { for (const k of earlierKeys(key)) { const b = savedBillPaise(k); if (b != null) return b / 100; } return null; };
 
   // --- Electricity calculation (units * rate) with validation and comparison ---
   function calcBill(prev, curr, prevBill) {
@@ -606,7 +726,19 @@ render();
     if (r.warning) $('elecWarn').firstChild.textContent = r.warning;
 
     const out = $('elecResult');
-    if (r.bill == null) { out.innerHTML = ''; return; }
+    if (r.bill == null) {
+      out.innerHTML = '';
+      // What is typed gives no bill, but one saved earlier is still part of the totals: say so.
+      const kept = savedBillPaise(key);
+      if (kept != null) {
+        const reading = monthData(key).electricity.currentReading;
+        const note = document.createElement('div');
+        note.className = 'bills-warn';
+        note.textContent = 'Saved bill ' + fmt(kept) + (isPositive(reading) ? ' (reading ' + reading + ')' : '') + ' is still counted in your totals.';
+        out.appendChild(note);
+      }
+      return;
+    }
     let cmp = 'No previous bill to compare';
     let cls = '';
     if (r.diff != null) {
@@ -626,21 +758,28 @@ render();
     $('cmpOut').textContent = cmp;
   }
 
-  function persistElectricity(key) {
+  function persistElectricity(key, currentEmptied) {
     const prev = num($('prevReading')), curr = num($('currReading'));
     const calc = calcBill(prev, curr, null);
+    reload();
     const d = ensure(key);
     const e = (d.electricity = d.electricity && typeof d.electricity === 'object' ? d.electricity : {});
+    const kept = savedRate(e);                                 // note it before the readings change
+    if (kept !== null) e.rate = kept;
     // Only valid values are saved, so bad input can never overwrite good data.
     if (isPositive(prev)) e.previousReading = prev;
-    if (calc.bill != null) { e.currentReading = curr; e.billAmount = calc.bill / 100; }
+    if (calc.bill != null) { e.currentReading = curr; e.billAmount = calc.bill / 100; e.rate = rateOf(key); }
+    // Emptying the current reading is how a bill entered by mistake is taken out again.
+    if (currentEmptied) { delete e.currentReading; delete e.billAmount; delete e.rate; }
     save();
   }
 
   // --- Other expenses ---
+  const sameExpense = (a, b) => !!a && (b.id ? a.id === b.id : a.label === b.label && a.amount === b.amount && a.date === b.date);
   function renderOther(key) {
     const list = $('otherList');
     const items = Array.isArray(monthData(key).otherExpenses) ? monthData(key).otherExpenses : [];
+    const restoreFocus = holdFocus(list);
     list.innerHTML = '';
     let total = 0;
     items.forEach(it => {
@@ -653,13 +792,25 @@ render();
       const del = document.createElement('button');
       del.type = 'button'; del.className = 'bills-del'; del.textContent = '✕';
       del.setAttribute('aria-label', 'Delete ' + it.label);
+      del.setAttribute('data-focus', it.id || [it.label, it.amount, it.date].join('|'));
       del.onclick = () => {
-        bills[key].otherExpenses = items.filter(x => x !== it);
-        save(); renderOther(key);
+        const at = Array.from(list.children).indexOf(li), hadFocus = document.activeElement === del;
+        reload();                                          // entries may have changed since this list was drawn
+        const saved = monthData(key).otherExpenses;
+        const i = Array.isArray(saved) ? saved.findIndex(x => sameExpense(x, it)) : -1;
+        if (i >= 0) { saved.splice(i, 1); save(); }
+        renderOther(key);
+        if (hadFocus) {                                    // the button is gone: move to its neighbour
+          const left = list.querySelectorAll('.bills-del');
+          const to = left[Math.min(at, left.length - 1)] || $('otherHeading');
+          if (to.tabIndex < 0) to.tabIndex = -1;
+          to.focus({ preventScroll: true });
+        }
       };
       li.append(label, del);
       list.appendChild(li);
     });
+    restoreFocus();
     $('otherTotal').textContent = fmt(total);
     updateCombined(key);                                    // keep the combined card in sync
   }
@@ -674,6 +825,7 @@ render();
     setInvalid(labelEl, $('otherLabelErr'), labelErr);
     setInvalid(amtEl, $('otherAmountErr'), amtErr);
     if (labelErr || amtErr) { (labelErr ? labelEl : amtEl).focus(); return; }
+    reload();
     const d = ensure(key);
     if (!Array.isArray(d.otherExpenses)) d.otherExpenses = [];
     d.otherExpenses.push({
@@ -693,7 +845,9 @@ render();
     $('actHeading').textContent = fieldLabel('actQuarter', 'ACT Fibre');
     $('rentAmount').textContent = fmt(toPaise(rentOf(key)));
     $('waterAmount').textContent = fmt(toPaise(waterOf(key)));
-    $('rentTotal').textContent = fmt(toPaise(rentOf(key)) + toPaise(waterOf(key)));
+    $('rentName').parentElement.hidden = !mayView('rent');
+    $('waterName').parentElement.hidden = !mayView('water');
+    $('rentTotal').textContent = fmt((mayView('rent') ? toPaise(rentOf(key)) : 0) + (mayView('water') ? toPaise(waterOf(key)) : 0));
     $('actAmount').textContent = fmt(toPaise(actOf(key)));
     $('actMonthly').textContent = fmt(Math.round(toPaise(actOf(key)) / 3));
   }
@@ -714,13 +868,13 @@ render();
   function monthTotals(key) {
     const m = monthData(key);
     const food = foodPaise(key);
-    const elecRaw = m.electricity && Number.isFinite(m.electricity.billAmount) ? toPaise(m.electricity.billAmount) : null;
+    const elecRaw = savedBillPaise(key);
     const other = (Array.isArray(m.otherExpenses) ? m.otherExpenses : [])
       .reduce((sum, it) => sum + (it && isPositive(it.amount) ? toPaise(it.amount) : 0), 0);
-    const rent = menuShown('rent') ? toPaise(rentOf(key)) + toPaise(waterOf(key)) : 0;
-    const act = menuShown('act') ? Math.round(toPaise(actOf(key)) / 3) : 0;   // monthly share of the 3-month plan
-    // A menu the owner switched off is left out of the totals (nothing is deleted).
-    const f = menuShown('food') ? food : 0, el = menuShown('electricity') ? elecRaw : null, o = menuShown('other') ? other : 0;
+    const rent = (rentShown() ? toPaise(rentOf(key)) : 0) + (waterShown() ? toPaise(waterOf(key)) : 0);
+    const act = shown('act') ? Math.round(toPaise(actOf(key)) / 3) : 0;   // monthly share of the 3-month plan
+    // A menu the owner switched off, or hid from this person, is left out of the totals (nothing is deleted).
+    const f = shown('food') ? food : 0, el = shown('electricity') ? elecRaw : null, o = shown('other') ? other : 0;
     return {
       food: f, rent, elec: el, act, other: o,
       total: f + rent + (el || 0) + act + o,
@@ -732,25 +886,49 @@ render();
     const d = new Date(y, mo - 2, 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   };
-  window.expenseData = { monthTotals, prevMonthKey, fmt };    // read-only helpers for the Home dashboard (menu/dashboard.js)
+  // What each part of the total is called for this person; null = left out (menu off or hidden from them).
+  function partNames() {
+    const rent = rentShown(), water = waterShown();
+    return {
+      food: shown('food') ? 'Food' : null,
+      rent: rent && water ? fieldLabel('rent', 'Rent') + ' + ' + fieldLabel('water', 'water')
+        : rent ? fieldLabel('rent', 'Rent') : water ? fieldLabel('water', 'Water') : null,
+      elec: shown('electricity') ? 'Electricity' : null,
+      act: shown('act') ? fieldLabel('actQuarter', 'ACT Fibre') : null,
+      other: shown('other') ? 'Other' : null
+    };
+  }
+  window.expenseData = { monthTotals, prevMonthKey, fmt, partNames };    // read-only helpers for the Home dashboard (menu/dashboard.js)
   function updateCombined(key) {
     const t = monthTotals(key);
     const [y, mo] = key.split('-').map(Number);
     $('combMonth').textContent = new Date(y, mo - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
     $('combTotal').textContent = fmt(t.total);
 
+    const rent = rentShown(), water = waterShown(), actName = fieldLabel('actQuarter', 'ACT Fibre');
+    const rentText = (rentWord, waterWord, waterAlone) => rent && water ? fieldLabel('rent', rentWord) + ' + ' + fieldLabel('water', waterWord)
+      : rent ? fieldLabel('rent', rentWord) : fieldLabel('water', waterAlone);
     const parts = [
-      ['Food (meals)', t.food, t.food > 0, '.tracker'],
-      ['Room rent + water', t.rent, menuShown('rent'), '#rentHeading'],
-      ['Electricity bill', t.elec || 0, t.elec != null, '#elecHeading'],
-      [fieldLabel('actQuarter', 'ACT Fibre') + ' (monthly share)', t.act, menuShown('act'), '#actHeading'],
-      ['Other expenses', t.other, t.other > 0, '#otherHeading']
-    ];
+      ['Food (meals)', t.food, t.food > 0, '.tracker', shown('food'), 'food'],
+      [rentText('Room rent', 'water', 'Water charge'), t.rent, true, '#rentHeading', rent || water, 'rent'],
+      ['Electricity bill', t.elec || 0, t.elec != null, '#elecHeading', shown('electricity'), 'electricity'],
+      [actName + ' (monthly share)', t.act, true, '#actHeading', shown('act'), 'act'],
+      ['Other expenses', t.other, t.other > 0, '#otherHeading', shown('other'), 'other']
+    ].filter(p => p[4]);
     $('combTotal').title = parts.filter(p => p[2]).map(p => fmt(p[1])).join(' + ') + ' = ' + fmt(t.total);
+    // The footnote names what is actually in this total, with the current names and plan amount.
+    const inc = [
+      shown('food') && 'food',
+      (rent || water) && rentText('room rent', 'water', 'water charge'),
+      shown('electricity') && 'electricity',
+      shown('act') && actName + ' monthly share (' + fmt(toPaise(actOf(key))) + ' ÷ 3)',
+      shown('other') && 'other expenses'
+    ].filter(Boolean);
+    $('combNote').textContent = inc.length ? 'Includes ' + inc.slice(0, -1).join(', ') + (inc.length > 1 ? ' and ' : '') + inc[inc.length - 1] + '.' : '';
     const list = $('combRows');
+    const restoreFocus = holdFocus(list);
     list.innerHTML = '';
-    const menuOfTarget = { '.tracker': 'food', '#rentHeading': 'rent', '#elecHeading': 'electricity', '#actHeading': 'act', '#otherHeading': 'other' };
-    parts.filter(p => menuShown(menuOfTarget[p[3]])).forEach(([label, amt, present, target]) => {
+    parts.forEach(([label, amt, present, target, , screen]) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -765,16 +943,19 @@ render();
       fill.style.width = (t.total > 0 && present ? (amt / t.total) * 100 : 0).toFixed(1) + '%';
       bar.appendChild(fill);
       btn.append(top, bar);
-      btn.onclick = () => { if (window.showScreen) window.showScreen({ '.tracker': 'food', '#rentHeading': 'rent', '#elecHeading': 'electricity', '#actHeading': 'act', '#otherHeading': 'other' }[target]); const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
+      btn.setAttribute('data-focus', screen);
+      btn.onclick = () => { if (window.showScreen) window.showScreen(screen); const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
       li.appendChild(btn);
       list.appendChild(li);
     });
+    restoreFocus();
 
     // Comparison with the previous calendar month, only when that month has real (non-fixed) data.
     const chip = $('combChip');
     const prev = monthTotals(prevMonthKey(key));
     chip.className = 'comb-chip';
     if (!prev.hasVariable) { chip.textContent = 'No earlier month to compare'; return; }
+    if (!t.hasVariable) { chip.textContent = 'No entries yet this month'; return; }
     const diff = t.total - prev.total;
     if (diff === 0) { chip.textContent = 'Same as previous month'; return; }
     const pct = (Math.abs(diff) / prev.total) * 100;
@@ -797,12 +978,16 @@ render();
     renderOther(key);
   }
   window.addEventListener('appconfig-change', () => { refresh(); });
-  ['prevReading', 'currReading'].forEach(id => $(id).addEventListener('input', () => {
-    const key = monthSel.value;
-    persistElectricity(key);
+  ['prevReading', 'currReading'].forEach(id => $(id).addEventListener('input', ev => {
+    const key = monthSel.value, box = ev.target;
+    // value is also '' while something half-typed (like "-") is in the box; that is not emptying it.
+    // Only deleting counts: pasting letters also leaves value '' and must not remove the saved bill.
+    persistElectricity(key, id === 'currReading' && box.value === '' && !box.validity.badInput && String(ev.inputType || '').startsWith('delete'));
     renderElectricity(key);
     updateCombined(key);
   }));
+  // Bills saved in another tab: take them and redraw (the observer below then refreshes these cards).
+  window.addEventListener('storage', ev => { if (ev.key === BILLS_KEY) { reload(); buildMonthOptions(); render(); } });
 
   // The existing tracker re-renders (and rewrites #monthTitle) on every month change,
   // including history-card clicks that fire no change event; observing it keeps this section in sync.

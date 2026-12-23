@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Rules version: 7 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+// Rules version: 8 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
 
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
@@ -68,10 +68,11 @@ service cloud.firestore {
       return d.get('modules', null) == get(/databases/$(database)/documents/households/$(hid)/invites/$(code)).data.get('modules', null);
     }
     // Personal meal ticks follow the household: if the owner turned food off for this person, their ticks are not synced either.
+    // "View only" is about the shared food entries; a person's own ticks are still theirs to save.
     function mealsAllowed(uid) {
       let u = /databases/$(database)/documents/users/$(uid);
       return !exists(u) || !('householdId' in get(u).data) || !isMember(get(u).data.householdId)
-        || (modLevel(get(u).data.householdId, 'food') == 'edit' && menuOn(get(u).data.householdId, 'food'));
+        || (modLevel(get(u).data.householdId, 'food') in ['view', 'edit'] && menuOn(get(u).data.householdId, 'food'));
     }
 
     // One-time schema upgrade (v1 -> v2): the owner may add the missing householdId to an old document and change nothing else.
@@ -120,7 +121,8 @@ service cloud.firestore {
     // A month the owner has locked takes no new or changed food entries or bills.
     function monthOpen(hid, m) { return !exists(monthPath(hid, m)) || get(monthPath(hid, m)).data.get('locked', false) != true; }
     function okWeights(d) {
-      return !('weights' in d) || (d.weights is map && d.weights.size() <= 20 && d.weights.keys().hasOnly(d.participants));
+      return !('weights' in d) || (d.weights is map && d.weights.size() <= 20 && d.weights.keys().hasOnly(d.participants)
+        && d.weights.values().hasOnly([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]));   // as the app: whole numbers 1..20
     }
 
     function isPaise(v) { return v is int && v >= 0 && v <= 1000000000; }
@@ -217,6 +219,7 @@ service cloud.firestore {
 
         // The owner can remove other people. A removed person can come back only with a fresh invite.
         allow update: if (isOwner(hid) && uid != request.auth.uid
+                          && request.resource.data.status == 'removed'
                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
           // Access control: only the owner, only another ACTIVE member, only the modules field, only known modules and levels.
           || (isOwner(hid) && uid != request.auth.uid
@@ -237,6 +240,7 @@ service cloud.firestore {
               && resource.data.status == 'removed'
               && request.resource.data.status == 'active'
               && request.resource.data.role == 'member'
+              && okText(request.resource.data.displayName, 60)
               && validInvite(hid, request.resource.data.inviteCode, uid)
               && sameAsInvite(hid, request.resource.data.inviteCode, request.resource.data));
         allow delete: if false;

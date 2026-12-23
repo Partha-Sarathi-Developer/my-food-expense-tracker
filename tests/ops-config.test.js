@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +43,21 @@ test('hosting: security headers are present and the deploy leaves out tests, dep
   const ignore = fb.hosting.ignore.join(' ');
   for (const needle of ['node_modules', 'tests', '.github', 'firestore.rules', '*.md']) assert.ok(ignore.includes(needle), 'hosting.ignore should skip ' + needle);
   assert.ok(fb.emulators.firestore.port && fb.firestore.rules === 'firestore.rules', 'emulator and rules settings must survive');
+});
+
+test('hosting: a deploy uploads only the site, never the repository history or the CI credential file', () => {
+  // The real file lister firebase deploy uses, over a folder shaped like the CI workspace after checkout and auth.
+  const { listFiles } = createRequire(import.meta.url)('firebase-tools/lib/listFiles');
+  const site = ['household/app.js', 'household/config/production.js', 'index.html', 'menu/menu.js'];
+  const private_ = ['gha-creds-0123456789abcdef.json', '.git/config', '.git/logs/HEAD', '.git/objects/ab/cdef', '.github/workflows/deploy.yml', '.firebaserc', '.gitignore',
+    'node_modules/x/index.js', 'tests/a.test.js', 'tools/t.cjs', 'screenshots/s.png', 'hh-shot.png', 'firestore-debug.log', 'household/debug.log', 'firestore.rules', 'firebase.json', 'package.json', 'package-lock.json', 'README.md'];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-hosting-'));
+  try {
+    for (const f of [...site, ...private_]) { fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), 'x'); }
+    assert.deepEqual(listFiles(dir, JSON.parse(read('firebase.json')).hosting.ignore).sort(), site);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.match(read('.gitignore'), /^gha-creds-\*\.json$/m, 'the CI credential file must never be committed');
+  assert.match(read('.github/workflows/deploy.yml'), /environment:[^\n]*\n\s*steps:\n\s*- uses: actions\/checkout@v4\n\s*with: \{ persist-credentials: false \}/, 'the deploy checkout must not keep the repository token');
 });
 
 test('projects: the production alias is the live project and staging never shares it', async () => {
