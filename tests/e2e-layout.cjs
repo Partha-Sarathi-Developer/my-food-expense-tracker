@@ -58,7 +58,7 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   ck('Home does not show the "no records" notice', !(await vis('#fallbackNotice')));
 
   console.log('== nothing overflows at 375px');
-  for (const id of ['home', 'food', 'rent', 'electricity', 'act', 'other', 'household']) {
+  for (const id of ['home', 'food', 'rent', 'electricity', 'act', 'other', 'settings', 'household']) {
     await go(id);
     ck(id + ': no sideways scroll', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
   }
@@ -68,17 +68,19 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   const px = (sel, prop = 'color') => p.evaluate(([s, pr]) => getComputedStyle(document.querySelector(s))[pr], [sel, prop]);
   const pairs = [
     ['body text on page', await px('body'), await px('body', 'backgroundColor')],
-    ['muted text on page', await px('.subtitle'), '#ffffff'],
-    ['banner title on green', await px('.app > h1'), '#1d8055'],
-    ['Total Spent tile text on its lightest green', await px('.stat.total .label'), '#1d8055'],
-    ['active menu item', await px('.menu-link'), '#ffffff']
+    ['muted text on page', await px('.subtitle'), await px('body', 'backgroundColor')],
+    ['page title on page', await px('.app > h1'), await px('body', 'backgroundColor')],
+    ['screen name in the top bar', await px('.menu-title'), await px('.menu-bar', 'backgroundColor')],
+    ['bills table heading', await px('.bt-table thead th'), await px('.bt-table thead th', 'backgroundColor')],
+    ['Total Spent tile text', await px('.stat.total .label'), await px('.stat.total', 'backgroundColor')],
+    ['menu item', await px('.menu-link'), '#ffffff']
   ];
   await p.evaluate(() => 0);
   const hex = h => { const n = parseInt(h.slice(1), 16); return 'rgb(' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(',') + ')'; };
   for (const [name, fg, bg] of pairs) { const r = ratio(fg, bg.startsWith('#') ? hex(bg) : bg); ck(name + ' contrast', r >= 4.5, r.toFixed(2) + ':1'); }
   await go('food');
-  const dl = await p.evaluate(() => { const e = document.querySelector('.dl-pill'); return [getComputedStyle(e).color, '#1d8055']; });
-  ck('Download pill text on its lightest green', ratio(dl[0], hex(dl[1])) >= 4.5, ratio(dl[0], hex(dl[1])).toFixed(2) + ':1');
+  const dl = await p.evaluate(() => { const e = document.querySelector('.dl-pill'); return [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]; });
+  ck('Download pill text on its green', ratio(dl[0], dl[1]) >= 4.5, ratio(dl[0], dl[1]).toFixed(2) + ':1');
   const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-btn, .menu-link, .dl-pill, #month')).filter(e => !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
   ck('tap targets are at least 44px', tap.every(v => v >= 44), 'smallest ' + Math.round(Math.min(...tap)) + 'px');
 

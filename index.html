@@ -76,8 +76,8 @@
 </head>
 <body>
 <main class="app">
-<h1 data-screen="home"><span aria-hidden="true">🏠</span> TenantTrack</h1>
-<p class="subtitle" data-screen="home">Track room rent, bills, daily meals and roommate splits in one place. Meal ticks and Household data sync when you sign in. Personal bills and meal prices stay on this device. Settle up with roommates in a few taps.</p>
+<h1 data-screen="home">Monthly overview</h1>
+<p class="subtitle" data-screen="home">Track room rent, bills, daily meals and roommate splits in one place. Meal ticks, your own columns and Household data sync when you sign in. Electricity, other expenses and meal prices stay on this device. Settle up with roommates in a few taps.</p>
 
 <div class="controls" data-screen="home food rent electricity act other history household">
   <strong class="screen-title" id="screenTitle" aria-live="polite"></strong>
@@ -123,6 +123,13 @@
 </section>
 
 <section class="dash" id="dashboard" data-screen="home" aria-label="Expense dashboard"></section>
+
+<!-- Bills by month, with your own columns (menu/personal.js) -->
+<section class="billtable" id="billTable" data-screen="home" aria-labelledby="btHeading">
+  <div class="bt-head"><h3 id="btHeading">Monthly bills</h3><p>Columns you add are private to you. Roommates do not see them.</p></div>
+  <div class="bt-body"></div>
+  <p class="bt-note" id="personalSync" role="status" hidden></p>
+</section>
 
 <section class="comb-card" data-screen="home" aria-labelledby="combHeading">
   <div class="comb-head"><h3 id="combHeading">Combined Monthly Total</h3><span class="comb-month" id="combMonth"></span></div>
@@ -180,6 +187,16 @@
   </div>
 </section>
 
+<section class="hh hh-personal" id="personalise" data-screen="settings" aria-labelledby="psHeading">
+  <div class="hh-top"><h3 id="psHeading">Your menu name</h3></div>
+  <p class="hh-sub">What you call the internet plan. It changes only what you see.</p>
+  <form id="psForm" novalidate>
+    <div class="hh-field"><label for="psName">Internet menu name</label><input id="psName" maxlength="30" autocomplete="off" aria-describedby="psErr"></div>
+    <div class="hh-err" id="psErr" role="alert"></div>
+    <button class="hh-btn" type="submit">Save name</button> <button class="hh-btn ghost" type="button" id="psReset">Use default</button> <span class="hh-note" id="psMsg" role="status"></span>
+  </form>
+</section>
+
 <section class="hh hh-appset" id="appSettings" data-screen="settings" aria-label="Owner settings"></section>
 
 <!-- Shared household: roommates, shared food, rent/water/electricity/ACT split, live sync (see household/) -->
@@ -204,7 +221,11 @@ function mealPrice(monthKey, meal) {
   const p = window.appConfig ? window.appConfig.amount(monthKey, meal) : null;
   return p === null ? (meal === 'afternoon' ? AFTERNOON_PRICE : EVENING_PRICE) : p / 100;
 }
-function fieldLabel(key, fallback) { return (window.appConfig && window.appConfig.label(key)) || fallback; }
+// Your own name for the internet plan (menu/personal.js) wins over the household owner's.
+function fieldLabel(key, fallback) {
+  const mine = key === 'actQuarter' && window.personal ? window.personal.actName() : null;
+  return mine || (window.appConfig && window.appConfig.label(key)) || fallback;
+}
 const mealName = meal => fieldLabel(meal, meal === 'afternoon' ? 'Afternoon' : 'Evening');
 function paintFieldNames(monthKey) {
   const a = mealName('afternoon'), e = mealName('evening');
@@ -306,7 +327,7 @@ function dataMonthKeys() {
     const m = bills[k];
     return /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && !!m && (!!(m.electricity && Object.keys(m.electricity).length) || !!(m.otherExpenses && m.otherExpenses.length));
   });
-  return savedMonthKeys().concat(billed).sort();
+  return savedMonthKeys().concat(billed, window.personal ? window.personal.months() : []).sort();
 }
 
 // Build the month dropdown: a year back (so shared household months are reachable on any device, even one with no
@@ -631,6 +652,7 @@ downloadExcel.onclick = exportToExcel;
 })();
 render();
 </script>
+<script src="menu/personal.js"></script>
 <script>
 /* Monthly Bills: rent, electricity, ACT Fibre, other expenses.
    Self-contained and additive: separate storage key; follows the month chosen in the existing tracker. */
@@ -875,10 +897,11 @@ render();
     const act = shown('act') ? Math.round(toPaise(actOf(key)) / 3) : 0;   // monthly share of the 3-month plan
     // A menu the owner switched off, or hid from this person, is left out of the totals (nothing is deleted).
     const f = shown('food') ? food : 0, el = shown('electricity') ? elecRaw : null, o = shown('other') ? other : 0;
+    const custom = window.personal ? window.personal.totalFor(key) : 0;          // your own columns
     return {
-      food: f, rent, elec: el, act, other: o,
-      total: f + rent + (el || 0) + act + o,
-      hasVariable: f > 0 || el != null || o > 0       // fixed charges alone are not "data"
+      food: f, rent, elec: el, act, other: o, custom,
+      total: f + rent + (el || 0) + act + o + custom,
+      hasVariable: f > 0 || el != null || o > 0 || !!(window.personal && window.personal.enteredIn(key))   // fixed charges alone are not "data"
     };
   }
   const prevMonthKey = key => {
@@ -895,7 +918,8 @@ render();
         : rent ? fieldLabel('rent', 'Rent') : water ? fieldLabel('water', 'Water') : null,
       elec: shown('electricity') ? 'Electricity' : null,
       act: shown('act') ? fieldLabel('actQuarter', 'ACT Fibre') : null,
-      other: shown('other') ? 'Other' : null
+      other: shown('other') ? 'Other' : null,
+      custom: window.personal && window.personal.visible().length ? 'Your columns' : null
     };
   }
   window.expenseData = { monthTotals, prevMonthKey, fmt, partNames };    // read-only helpers for the Home dashboard (menu/dashboard.js)
@@ -913,7 +937,11 @@ render();
       [rentText('Room rent', 'water', 'Water charge'), t.rent, true, '#rentHeading', rent || water, 'rent'],
       ['Electricity bill', t.elec || 0, t.elec != null, '#elecHeading', shown('electricity'), 'electricity'],
       [actName + ' (monthly share)', t.act, true, '#actHeading', shown('act'), 'act'],
-      ['Other expenses', t.other, t.other > 0, '#otherHeading', shown('other'), 'other']
+      ['Other expenses', t.other, t.other > 0, '#otherHeading', shown('other'), 'other'],
+      ...(window.personal ? window.personal.visible() : []).map(c => {
+        const amount = window.personal.amountFor(c, key);
+        return [c.name, amount || 0, amount !== null, '#billTable', true, 'home', 'column ' + c.id];
+      })
     ].filter(p => p[4]);
     $('combTotal').title = parts.filter(p => p[2]).map(p => fmt(p[1])).join(' + ') + ' = ' + fmt(t.total);
     // The footnote names what is actually in this total, with the current names and plan amount.
@@ -922,13 +950,14 @@ render();
       (rent || water) && rentText('room rent', 'water', 'water charge'),
       shown('electricity') && 'electricity',
       shown('act') && actName + ' monthly share (' + fmt(toPaise(actOf(key))) + ' ÷ 3)',
-      shown('other') && 'other expenses'
+      shown('other') && 'other expenses',
+      window.personal && window.personal.visible().length > 0 && 'your own columns'
     ].filter(Boolean);
     $('combNote').textContent = inc.length ? 'Includes ' + inc.slice(0, -1).join(', ') + (inc.length > 1 ? ' and ' : '') + inc[inc.length - 1] + '.' : '';
     const list = $('combRows');
     const restoreFocus = holdFocus(list);
     list.innerHTML = '';
-    parts.forEach(([label, amt, present, target, , screen]) => {
+    parts.forEach(([label, amt, present, target, , screen, focusKey]) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -943,12 +972,13 @@ render();
       fill.style.width = (t.total > 0 && present ? (amt / t.total) * 100 : 0).toFixed(1) + '%';
       bar.appendChild(fill);
       btn.append(top, bar);
-      btn.setAttribute('data-focus', screen);
+      btn.setAttribute('data-focus', focusKey || screen);
       btn.onclick = () => { if (window.showScreen) window.showScreen(screen); const el = document.querySelector(target); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (el.tabIndex < 0) el.tabIndex = -1; el.focus({ preventScroll: true }); } };
       li.appendChild(btn);
       list.appendChild(li);
     });
     restoreFocus();
+    if (window.personal) window.personal.paint(key);
 
     // Comparison with the previous calendar month, only when that month has real (non-fixed) data.
     const chip = $('combChip');
@@ -986,6 +1016,8 @@ render();
     renderElectricity(key);
     updateCombined(key);
   }));
+  // Your columns or menu name changed (here, in another tab or from your account).
+  window.addEventListener('personal-change', () => { buildMonthOptions(); render(); });
   // Bills saved in another tab: take them and redraw (the observer below then refreshes these cards).
   window.addEventListener('storage', ev => { if (ev.key === BILLS_KEY) { reload(); buildMonthOptions(); render(); } });
 

@@ -51,13 +51,17 @@ Do not skip step 3. Without the rules your data is either closed to everyone (pr
 - If a different account signs in on a browser that already synced another account, sync is paused for it so one person's ticks are never copied into another account.
 - **After updating, publish the new `firestore.rules` again** (Firestore > Rules > paste the whole file > Publish).
 
+## Your own bill columns and menu name
+
+Every person can add bill columns to the **Monthly bills** table on Home and rename the internet menu for themselves (**Settings > Your menu name**). They are stored at `users/{your id}/billColumns`, `billAmounts` and `prefs`, private to that account, never split with roommates. See [README.md](README.md).
+
 ## Who can see what (owner-based access)
 
 - Only the household owner configures access. Open **Household > Who can see what (owner)** and choose, for each roommate, **Hidden**, **View only** or **Can edit** for Food, Rent, Water, Electricity and Internet. Changes are saved at once and reach the roommate's devices within about a second, with no reload.
 - By default a roommate sees the home bills but **not the owner's food**. When you add a roommate you pick what they start with (home bills only, view home bills only, or everything).
 - Hidden means the menu item, tab, card and dashboard figures disappear, a direct link such as `#food` goes to Home, and the server (`firestore.rules`) refuses their requests, so it cannot be bypassed from a script or the browser console.
 - The owner always has full access. Turning something off keeps the history; the roommate just cannot see it.
-- **After updating, publish the new `firestore.rules` (rules version 8).** Until the rules are published, the server does not enforce the newest checks.
+- **After updating, publish the new `firestore.rules` (rules version 9).** Until the rules are published, the server does not enforce the newest checks, and your own bill columns and menu name stay on the device instead of syncing.
 - The owner's standard amounts (Settings) can be read by every active member, even for a section that is hidden from them. Do not treat them as secret.
 - Tests: `npm run test:rules` (rules), `npm run test:access` (real store and rules in the emulators), `node tests/e2e-access.cjs` (browser, Demo mode).
 
@@ -126,6 +130,6 @@ Changing the currency does not convert existing amounts. It relabels them.
 
 ## Owner Settings screen
 
-- The household owner gets a **Settings** menu. **Menus** switches Food, Rent & Water, Electricity, ACT Fibre and Other on or off for everyone; a switched-off menu refuses new entries, and nothing is deleted.
+- Everyone has a **Settings** menu for their own menu name. The household owner also sees two tabs there. **Menus** switches Food, Rent & Water, Electricity, ACT Fibre and Other on or off for everyone; a switched-off menu refuses new entries, and nothing is deleted.
 - **Fields and amounts** renames fields and sets the standard rent, water, rate per unit, ACT Fibre and meal prices from a chosen month; earlier months keep their values. Once the owner sets meal prices, they replace each person's own price boxes.
-- Publish the new `firestore.rules` (version 8) before using it.
+- Publish the new `firestore.rules` (version 9) before using it.

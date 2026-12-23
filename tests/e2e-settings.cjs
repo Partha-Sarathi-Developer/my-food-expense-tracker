@@ -25,15 +25,16 @@ const openSettings = async (p, tab) => { await go(p, 'settings'); await p.click(
   const ctx = await b.newContext({ viewport: { width: 390, height: 900 } });
 
   const O = await person(ctx, 'Olive');
-  await O.waitForSelector('#hhHName'); ck('no Settings menu before there is a household', !(await menuHas(O, 'settings')));
+  await O.waitForSelector('#hhHName'); ck('Settings is there before there is a household, for your own options', await menuHas(O, 'settings'));
   await O.fill('#hhHName', 'Flat'); await O.click('#hhCreate'); await O.waitForSelector('#hhMembers');
   ck('owner sees the Settings menu', await menuHas(O, 'settings'));
   await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
   const R = await person(ctx, 'Ravi', await O.inputValue('#hhInviteLink'));
   await R.click('#hhAcceptJoin'); await R.waitForSelector('#hhMembers');
-  ck('tenant has no Settings menu', !(await menuHas(R, 'settings')));
+  ck('tenant has Settings for their own options', await menuHas(R, 'settings'));
   await R.evaluate(() => { location.hash = '#settings'; });
-  ck('tenant cannot open #settings', await until(R, () => document.body.getAttribute('data-screen') === 'home') && (await R.locator('#appSettings').textContent()) === '');
+  ck('tenant gets no owner tools there', await until(R, () => document.body.getAttribute('data-screen') === 'settings') && (await R.locator('#appSettings').textContent()) === '' && !(await R.locator('#appSettings').isVisible()) && await R.locator('#personalise').isVisible());
+  await R.evaluate(() => { location.hash = '#home'; });
 
   console.log('== menu switches');
   await openSettings(O, 'menus');

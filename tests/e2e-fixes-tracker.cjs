@@ -185,7 +185,7 @@ const activeKey = p => p.evaluate(() => document.activeElement.getAttribute('dat
     ck('Combined card says the same', (await text(p, '#combChip')) === 'No entries yet this month', await text(p, '#combChip'));
     ck('badge is about meals only', (await text(p, '#statusBadge')) === 'No meals ticked this month');
     ck('footnote unchanged with built-in values', (await text(p, '#combNote')) === 'Includes food, room rent + water, electricity, ACT Fibre monthly share (₹2,474.46 ÷ 3) and other expenses.', await text(p, '#combNote'));
-    ck('subtitle says what stays on this device', /Personal bills and meal prices stay on this device/.test(await text(p, '.subtitle')));
+    ck('subtitle says what stays on this device', /Electricity, other expenses and meal prices stay on this device/.test(await text(p, '.subtitle')));
     await ctx.close();
   });
 
@@ -382,7 +382,7 @@ const activeKey = p => p.evaluate(() => document.activeElement.getAttribute('dat
   await section('owner amounts and names are used everywhere', async () => {
     const ctx = await context();
     const p = await open(ctx, '#settings');
-    ck('signed out: Home, quietly', await until(p, () => location.hash === '#home') && await p.evaluate(() => document.body.getAttribute('data-screen') === 'home') && !(await p.locator('#accessNotice').count()));
+    ck('signed out: Settings holds only your own options', await until(p, () => document.body.getAttribute('data-screen') === 'settings') && await p.locator('#personalise').isVisible() && !(await p.locator('#asMenus').count()) && !(await p.locator('#accessNotice').count()));
     await ctx.close();
   });
 
@@ -398,7 +398,7 @@ const activeKey = p => p.evaluate(() => document.activeElement.getAttribute('dat
     await go(R, 'electricity');
     await R.evaluate(() => { location.hash = '#settings'; }); await R.waitForTimeout(200);
     await R.evaluate(() => history.replaceState(null, '', '#settings')); await R.reload();
-    ck('tenant reloading #settings lands on Home and is told why', await until(R, () => location.hash === '#home' && /not available/.test((document.getElementById('accessNotice') || {}).textContent || '')));
+    ck('tenant reloading #settings stays there, without the owner tools', await until(R, () => document.body.getAttribute('data-screen') === 'settings' && !!document.getElementById('psName')) && !(await R.locator('#asMenus').count()) && !(await R.locator('#accessNotice').count()));
 
     await setAccess(O, 'Ravi', 'electricity', 'off');
     await go(R, 'home');

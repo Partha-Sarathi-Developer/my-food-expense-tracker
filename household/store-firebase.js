@@ -40,6 +40,12 @@ export async function createFirebaseStore(config) {
     authListeners.forEach(f => f(user));
   });
   const need = () => { if (!user) throw new PermissionError('Sign in first.'); return user; };
+  // One of your own lists under users/{uid}. Rules older than version 9 refuse these, so nothing can be stored there yet:
+  // that must not stop a download or an account deletion.
+  const ownDocs = async name => {
+    try { return (await getDocs(collection(db, 'users', user.uid, name))).docs; }
+    catch (e) { if (e && e.code === 'permission-denied') return []; throw e; }
+  };
   const H = hid => doc(db, 'households', hid);
   const auditRef = hid => doc(collection(db, 'households', hid, 'audit'));
   const auditData = (action, detail) => ({ actor: user.uid, action, detail: String(detail || '').slice(0, 200), at: serverTimestamp() });
@@ -235,7 +241,7 @@ export async function createFirebaseStore(config) {
       catch (e) { throw mapError(e); }
     },
     async exportMyData() {
-      need(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [], feedback: [] };
+      need(); const out = { exportedAt: new Date().toISOString(), uid: user.uid, displayName: user.displayName, households: [], meals: [], billColumns: [], billAmounts: [], preferences: [], feedback: [] };
       try {
         const ids = await this.getMyHouseholds();
         for (const hid of ids) {
@@ -248,6 +254,9 @@ export async function createFirebaseStore(config) {
           out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem, foodEntriesYouAdded: mine });
         }
         (await getDocs(collection(db, 'users', user.uid, 'meals'))).forEach(d => out.meals.push({ date: d.id, ...d.data() }));
+        for (const [name, into] of [['billColumns', out.billColumns], ['billAmounts', out.billAmounts], ['prefs', out.preferences]]) {
+          (await ownDocs(name)).forEach(d => into.push({ id: d.id, ...d.data() }));
+        }
         (await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)))).forEach(d => out.feedback.push({ id: d.id, ...d.data() }));
       } catch (e) { throw mapError(e); }
       return JSON.parse(JSON.stringify(out, (k, v) => (v && typeof v.toMillis === 'function' ? new Date(v.toMillis()).toISOString() : v)));
@@ -276,8 +285,9 @@ export async function createFirebaseStore(config) {
           leaving.push(hid);
         }
         for (const hid of leaving) await updateDoc(doc(db, 'households', hid, 'members', user.uid), { status: 'removed', removedAt: serverTimestamp() });
-        const meals = await getDocs(collection(db, 'users', user.uid, 'meals'));
-        for (let i = 0; i < meals.docs.length; i += 400) { const b = writeBatch(db); meals.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+        const own = [...(await getDocs(collection(db, 'users', user.uid, 'meals'))).docs];
+        for (const name of ['billColumns', 'billAmounts', 'prefs']) own.push(...await ownDocs(name));
+        for (let i = 0; i < own.length; i += 400) { const b = writeBatch(db); own.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
         const notes = await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)));
         for (const d of notes.docs) await fs.deleteDoc(d.ref);
         await fs.deleteDoc(doc(db, 'users', user.uid));
@@ -489,6 +499,32 @@ export async function createFirebaseStore(config) {
         cb(list, { pending: s.metadata.hasPendingWrites, fromCache: s.metadata.fromCache });
       }, e => onError && onError(mapError(e)));
     },
+    // Your own bill columns, amounts and menu name (household/personal-sync.js): three lists, handed over together.
+    subscribePersonal(cb, onError) {
+      const { uid } = need();
+      const lists = { c: ['billColumns', ['name', 'order', 'hidden', 'every']], a: ['billAmounts', ['paise']], p: ['prefs', ['actName']] };
+      const got = {}, kinds = Object.keys(lists);
+      const stops = kinds.map(kind => onSnapshot(collection(db, 'users', uid, lists[kind][0]), { includeMetadataChanges: true }, s => {
+        got[kind] = { fromCache: s.metadata.fromCache, items: s.docs.map(d => ({ kind, id: d.id, value: Object.fromEntries(lists[kind][1].map(f => [f, d.data()[f]])) })) };
+        if (kinds.every(k => got[k])) cb(kinds.flatMap(k => got[k].items), { fromCache: kinds.some(k => got[k].fromCache) });
+      }, e => onError && onError(mapError(e))));
+      return () => stops.forEach(f => f());
+    },
+    // fields: null writes the whole item; a list ('name', 'every.2027-01') writes only those parts of a column,
+    // so a device that was away does not undo what another one changed.
+    async savePersonal(kind, id, value, fields) {
+      need();
+      const name = { c: 'billColumns', a: 'billAmounts', p: 'prefs' }[kind];
+      if (!name) throw new ValidationError('Unknown setting.');
+      const data = fields ? {} : { ...value };
+      (fields || []).forEach(f => {
+        if (f.startsWith('every.')) (data.every || (data.every = {}))[f.slice(6)] = value.every[f.slice(6)];
+        else data[f] = value[f];
+      });
+      try { await setDoc(doc(db, 'users', user.uid, name, id), { ...data, updatedAt: serverTimestamp() }, { merge: !!fields }); }
+      catch (e) { throw mapError(e); }
+    },
+
     async saveMeal(dateKey, rec) {
       need();
       if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(dateKey)) throw new ValidationError('Invalid date.');

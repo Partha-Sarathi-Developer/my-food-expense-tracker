@@ -5,15 +5,29 @@
   'use strict';
 
   const SCREENS = [
-    { id: 'home',        label: 'Home',        ico: '🏠' },
-    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon and evening meals each weekday, and set what each meal costs. See the week, the whole month and past months.', ico: '🍱' },
-    { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.', ico: '🏢' },
-    { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at the rate per unit and the change from last month.', ico: '💡' },
-    { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.', ico: '🌐' },
-    { id: 'other',       label: 'Other',       title: 'Other Expenses', desc: 'Add one-off costs such as gas or groceries and see the subtotal for the month.', ico: '🧾' },
-    { id: 'settings',    label: 'Settings',    title: 'Settings', desc: 'Owner only: switch menus on or off and set field names and standard amounts.', ico: '⚙️' },
-    { id: 'household',   label: 'Household',   title: 'Household', desc: 'Share costs with roommates: add people, split food and bills fairly and settle up. Syncs live when you sign in.', ico: '👥' }
+    { id: 'home',        label: 'Home' },
+    { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon and evening meals each weekday, and set what each meal costs. See the week, the whole month and past months.' },
+    { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.' },
+    { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at the rate per unit and the change from last month.' },
+    { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.' },
+    { id: 'other',       label: 'Other',       title: 'Other Expenses', desc: 'Add one-off costs such as gas or groceries and see the subtotal for the month.' },
+    { id: 'settings',    label: 'Settings',    title: 'Settings', desc: 'Your own menu name. The household owner also switches menus on or off and sets field names and standard amounts.' },
+    { id: 'household',   label: 'Household',   title: 'Household', desc: 'Share costs with roommates: add people, split food and bills fairly and settle up. Syncs live when you sign in.' }
   ];
+  // Line icons drawn inline: no icon font or library to load. Decorative, so hidden from screen readers.
+  const svg = d => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + d + '</svg>';
+  const ICONS = {
+    home: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
+    food: svg('<path d="M6 3v7a2 2 0 002 2v9M10 3v7a2 2 0 01-2 2M17 3c-2 2-2 7 0 9v9"/>'),
+    rent: svg('<path d="M5 21V4h10v17M15 9h4v12M3 21h18M8 8h4M8 12h4M8 16h4"/>'),
+    electricity: svg('<path d="M13 2L5 13h6l-1 9 8-11h-6z"/>'),
+    act: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
+    other: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+    household: svg('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 1 3 3 3 5"/>'),
+    settings: svg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+    menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+    close: svg('<path d="M6 6l12 12M18 6L6 18"/>')
+  };
   const IDS = SCREENS.map(s => s.id);
   // Old links keep working: #history opens the Food screen at its Month History block.
   const ALIAS = { history: { screen: 'food', anchor: 'historySection' } };
@@ -26,12 +40,9 @@
   // Access control: the household code tells this menu which screens the signed-in person may open (null = all, for personal use).
   // This only hides things; the real protection is firestore.rules.
   let allowed = null;
-  // Settings appears only when the household code says this person is the owner.
-  const isAllowed = id => id === 'home' || (allowed ? allowed.indexOf(id) >= 0 : id !== 'settings');
+  // Settings is for everyone: it holds each person's own options. The owner's tools inside it are shown to the owner only.
+  const isAllowed = id => id === 'home' || id === 'settings' || !allowed || allowed.indexOf(id) >= 0;
   window.screenAllowed = isAllowed;
-  // A link or reload asking for Settings arrives before the household code has said whether this person is the owner:
-  // remember it until that answer comes, or the person goes somewhere else.
-  let waiting = null;
   window.setAllowedScreens = list => {
     allowed = Array.isArray(list) ? list.slice() : null;
     links.forEach((a, key) => { a.parentElement.hidden = !isAllowed(key); });
@@ -39,14 +50,6 @@
     if (active && !isAllowed(active)) { const was = active; show('home', true); window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: was } })); }
     window.dispatchEvent(new CustomEvent('access-change'));
     if (typeof render === 'function') render();      // redraw the Home dashboard without hidden figures
-    if (!waiting) return;
-    const want = waiting;
-    if (isAllowed(want)) { show(want, true); return; }
-    if (location.hash === '#' + want) history.replaceState(null, '', '#home');
-    // No list means signed out, or not known yet: the household code sends that first on a reload, so keep waiting.
-    if (!list) return;
-    waiting = null;
-    window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: want } }));
   };
 
   // The owner can rename the internet plan: carry that name to the menu, the headings and the tab title.
@@ -65,7 +68,6 @@
   }
 
   function show(id, push) {
-    waiting = null;
     if (IDS.indexOf(id) < 0) id = 'home';
     if (!isAllowed(id)) { const denied = id; id = 'home'; push = true; window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: denied } })); }
     const moved = active !== null && active !== id;
@@ -96,7 +98,7 @@
   // ---- Menu: a top bar with a button that opens a grouped side drawer ------
   const GROUPS = [['Daily', ['home', 'food']], ['Bills', ['rent', 'electricity', 'act', 'other']], ['Manage', ['household', 'settings']]];
   const groups = [];
-  let drawer, backdrop, opener, topTitle, subtitle, announcer;
+  let drawer, backdrop, opener, topTitle, subtitle, roleChip, announcer;
 
   const isOpen = () => drawer.classList.contains('open');
   // Everything behind the open drawer is made inert, so focus and screen readers stay inside it.
@@ -121,7 +123,7 @@
     const a = document.createElement('a');
     a.className = 'menu-link';
     a.href = '#' + s.id;
-    const ico = el('span', 'menu-ico', s.ico); ico.setAttribute('aria-hidden', 'true');
+    const ico = el('span', 'menu-ico'); ico.setAttribute('aria-hidden', 'true'); ico.innerHTML = ICONS[s.id];
     a.append(ico, el('span', null, s.label));
     a.addEventListener('click', ev => { ev.preventDefault(); closeMenu(true); show(s.id, true); });
     links.set(s.id, a);
@@ -132,14 +134,17 @@
 
   function buildMenu() {
     const bar = el('header', 'menu-bar');
-    opener = el('button', 'menu-btn', '☰');
+    opener = el('button', 'menu-btn'); opener.innerHTML = ICONS.menu;
     opener.type = 'button'; opener.id = 'menuButton';
     opener.setAttribute('aria-label', 'Open menu');
     opener.setAttribute('aria-expanded', 'false');
     opener.setAttribute('aria-controls', 'mainMenu');
     opener.addEventListener('click', openMenu);
-    topTitle = el('span', 'menu-title', 'TenantTrack');
-    bar.append(opener, topTitle);
+    const brand = el('span', 'menu-brand');
+    topTitle = el('span', 'menu-title', 'Home');
+    brand.append(el('span', 'menu-app', 'TenantTrack'), topTitle);
+    roleChip = el('span', 'menu-chip'); roleChip.hidden = true;
+    bar.append(opener, brand, roleChip);
 
     backdrop = el('div', 'menu-backdrop'); backdrop.hidden = true;
     backdrop.addEventListener('click', () => closeMenu(true));
@@ -148,7 +153,7 @@
     drawer.setAttribute('aria-label', 'Main menu');
     const head = el('div', 'menu-head');
     subtitle = el('span', 'menu-sub', 'Personal tracker');
-    const shut = el('button', 'menu-close', '✕'); shut.type = 'button';   // for touch screen readers: no Escape key, no visible backdrop
+    const shut = el('button', 'menu-close'); shut.innerHTML = ICONS.close; shut.type = 'button';   // for touch screen readers: no Escape key, no visible backdrop
     shut.setAttribute('aria-label', 'Close menu');
     shut.addEventListener('click', () => closeMenu(true));
     head.append(shut, el('strong', null, 'TenantTrack'), subtitle);
@@ -172,7 +177,10 @@
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenu(true); });
   }
   // The household code names the household and the person's role under the app name.
-  window.setMenuSubtitle = text => { if (subtitle) subtitle.textContent = text || 'Personal tracker'; };
+  window.setMenuSubtitle = (text, role) => {
+    if (subtitle) subtitle.textContent = text || 'Personal tracker';
+    if (roleChip) { roleChip.textContent = role || ''; roleChip.hidden = !role; }
+  };
 
   // ---- Food Expense: Monday..Sunday ---------------------------------------
   let anchor = new Date();
@@ -273,18 +281,20 @@
   window.addEventListener('focus', catchUp);
 
   buildMenu();
-  window.addEventListener('appconfig-change', () => {
+  const paintNames = () => {
     const link = links.get('act'); if (link) link.lastChild.textContent = nameOf(SCREENS.find(s => s.id === 'act'));
     paintTitles();
-  });
+  };
+  window.addEventListener('appconfig-change', paintNames);
+  window.addEventListener('personal-change', paintNames);
+  paintNames();
   const fromHash = location.hash.slice(1);
   const joining = /[?&]join=/.test(location.search);
   const first = IDS.indexOf(fromHash) >= 0 || ALIAS[fromHash] ? fromHash : (joining ? 'household' : 'home');
-  if (first === 'settings') { go('home', false); waiting = first; } else go(first, false);
+  go(first, false);
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
     closeMenu(false);
-    waiting = null;
     if (ALIAS[id]) go(id, false); else if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
   });
   renderWeek();

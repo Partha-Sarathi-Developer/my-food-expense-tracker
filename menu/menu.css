@@ -1,10 +1,11 @@
 /* Menu + per-field screens + Food week view. Additive, menu- / wk- prefixed. Same palette as the tracker. */
 [data-screen][hidden]{display:none!important}
 /* Top bar with the menu button, and the side drawer it opens. */
-:root{--topbar-h:54px}
+:root{--topbar-h:60px}
 /* Jump targets land below the top bar and the sticky month bar. Set on the targets, not as scroll-padding on <html>:
    that also made the browser scroll the page when the sticky Month select itself was tapped. */
 #historySection,.tracker,#rentHeading,#elecHeading,#actHeading,#otherHeading{scroll-margin-top:calc(var(--topbar-h) + 76px)}
+#billTable{scroll-margin-top:calc(var(--topbar-h) + 12px)}   /* Home has no sticky month bar */
 /* The same for controls reached with the keyboard going up the page. Not the Month select, which is in the sticky bar. */
 .app :is(input,button,a,textarea,summary,select:not(#month)){scroll-margin-top:calc(var(--topbar-h) + 76px)}
 body{padding-top:var(--topbar-h)}

@@ -34,7 +34,7 @@
   }
 
   // Colours are paired with text labels, never the only signal. The labels come from partNames().
-  const PARTS = [['food', '#19734a'], ['rent', '#0891b2'], ['elec', '#f59e0b'], ['act', '#4338ca'], ['other', '#64748b']];
+  const PARTS = [['food', '#19734a'], ['rent', '#0891b2'], ['elec', '#f59e0b'], ['act', '#4338ca'], ['other', '#64748b'], ['custom', '#be185d']];
 
   function renderDash() {
     const showFood = !window.screenAllowed || window.screenAllowed('food');
@@ -46,7 +46,7 @@
     head.append(el('h3', null, monthLabel(key, { month: 'long', year: 'numeric' }) + ' at a glance'));
     const today = todayState();
     if (showFood) {
-      const tb = el('button', 'dash-today' + (today.done ? ' done' : ''), '🍱 ' + today.text + (today.done ? '' : ' · Tick now'));
+      const tb = el('button', 'dash-today' + (today.done ? ' done' : ''), today.text + (today.done ? '' : ' · Tick now'));
       tb.type = 'button'; tb.setAttribute('data-focus', 'today'); tb.onclick = () => window.showScreen && window.showScreen('food');
       head.append(tb);
     }
@@ -67,7 +67,8 @@
       totalKpi,
       ...(showFood ? [kpi('Food', fmt(t.food), mealsIn(key) + (mealsIn(key) === 1 ? ' meal' : ' meals') + ' ticked'), kpi('This week (food)', fmt(weekFoodPaise()), 'Mon to Fri')] : []),
       kpi('Fixed bills', fmt(t.rent + t.act), [names.rent, names.act].filter(Boolean).join(', ') || null),
-      kpi(names.elec ? 'Electricity + other' : 'Other expenses', fmt((t.elec || 0) + t.other), !names.elec ? null : t.elec == null ? 'Electricity not entered' : 'Entered')
+      kpi(names.elec ? 'Electricity + other' : 'Other expenses', fmt((t.elec || 0) + t.other), !names.elec ? null : t.elec == null ? 'Electricity not entered' : 'Entered'),
+      ...(names.custom ? [kpi(names.custom, fmt(t.custom), null)] : [])
     );
     frag.append(kpis);
 
