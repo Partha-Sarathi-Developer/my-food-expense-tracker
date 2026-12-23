@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Rules version: 6 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
+// Rules version: 7 (data schema 3). Keep in step with household/version.js and the changelog in OPERATIONS.md.
 
 // Security rules for the household expense feature.
 // Only signed-in, ACTIVE members of a household can read or write its data. Only the owner can invite or remove
@@ -33,7 +33,25 @@ service cloud.firestore {
         : get(memberPath(hid, request.auth.uid)).data.get('modules', {}).get(m, m == 'food' ? 'off' : 'edit');
     }
     function canRead(hid, m) { return isMember(hid) && modLevel(hid, m) in ['view', 'edit']; }
-    function canWrite(hid, m) { return isMember(hid) && modLevel(hid, m) == 'edit'; }
+    function canWrite(hid, m) { return isMember(hid) && modLevel(hid, m) == 'edit' && menuOn(hid, moduleMenu(m)); }
+
+    // Owner settings (households/{hid}/settings/app): a menu that is switched off accepts no new or changed entries from anyone.
+    function appPath(hid) { return /databases/$(database)/documents/households/$(hid)/settings/app; }
+    function menuOn(hid, id) { return !exists(appPath(hid)) || get(appPath(hid)).data.menus.get(id, true) == true; }
+    function moduleMenu(m) { return m == 'water' ? 'rent' : (m == 'internet' ? 'act' : m); }
+    function okMenus(mm) {
+      return mm is map && mm.keys().hasOnly(['food', 'rent', 'electricity', 'act', 'other'])
+        && mm.get('food', true) is bool && mm.get('rent', true) is bool && mm.get('electricity', true) is bool
+        && mm.get('act', true) is bool && mm.get('other', true) is bool;
+    }
+    function okLabel(l, k) { return !(k in l) || okText(l[k], 40); }
+    function okLabels(l) {
+      return l is map && l.keys().hasOnly(['rent', 'water', 'electricityRate', 'actQuarter', 'afternoon', 'evening'])
+        && okLabel(l, 'rent') && okLabel(l, 'water') && okLabel(l, 'electricityRate') && okLabel(l, 'actQuarter')
+        && okLabel(l, 'afternoon') && okLabel(l, 'evening');
+    }
+    function okAmount(d, k, lo, hi) { return !(k in d) || (d[k] is int && d[k] >= lo && d[k] <= hi); }
+    function okWholeRupees(d, k) { return !(k in d) || (d[k] is int && d[k] >= 0 && d[k] <= 10000000 && d[k] % 100 == 0); }
     function billModule(cat) { return cat == 'act' ? 'internet' : cat; }
     function okLevel(v) { return v in ['off', 'view', 'edit']; }
     function okModules(mm) {
@@ -53,7 +71,7 @@ service cloud.firestore {
     function mealsAllowed(uid) {
       let u = /databases/$(database)/documents/users/$(uid);
       return !exists(u) || !('householdId' in get(u).data) || !isMember(get(u).data.householdId)
-        || modLevel(get(u).data.householdId, 'food') == 'edit';
+        || (modLevel(get(u).data.householdId, 'food') == 'edit' && menuOn(get(u).data.householdId, 'food'));
     }
 
     // One-time schema upgrade (v1 -> v2): the owner may add the missing householdId to an old document and change nothing else.
@@ -306,6 +324,35 @@ service cloud.firestore {
         allow update: if (canWrite(hid, billModule(category)) && validBill(request.resource.data) && monthOpen(hid, month)
             && request.resource.data.version == resource.data.version + 1)
           || backfill(hid);
+        allow delete: if false;
+      }
+
+      // Owner settings: menu switches and field names. Every member reads them; only the owner writes, one version at a time.
+      match /settings/app {
+        function validApp(d) {
+          return d.keys().hasOnly(['householdId', 'version', 'menus', 'labels', 'updatedBy', 'updatedAt'])
+            && d.keys().hasAll(['householdId', 'version', 'menus', 'labels', 'updatedBy', 'updatedAt'])
+            && d.householdId == hid && okMenus(d.menus) && okLabels(d.labels)
+            && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+        }
+        allow read: if isMember(hid);
+        allow create: if isOwner(hid) && validApp(request.resource.data) && request.resource.data.version == 1;
+        allow update: if isOwner(hid) && validApp(request.resource.data) && request.resource.data.version == resource.data.version + 1;
+        allow delete: if false;
+      }
+
+      // Standard amounts in paise, one document per "effective from" month.
+      match /rates/{month} {
+        function validRates(d) {
+          return d.keys().hasOnly(['householdId', 'rent', 'water', 'electricityRate', 'actQuarter', 'afternoon', 'evening', 'updatedBy', 'updatedAt'])
+            && d.householdId == hid
+            && okAmount(d, 'rent', 0, 100000000) && okAmount(d, 'water', 0, 100000000)
+            && okAmount(d, 'electricityRate', 1, 10000) && okAmount(d, 'actQuarter', 0, 100000000)
+            && okWholeRupees(d, 'afternoon') && okWholeRupees(d, 'evening')
+            && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+        }
+        allow read: if isMember(hid);
+        allow create, update: if isOwner(hid) && month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') && validRates(request.resource.data);
         allow delete: if false;
       }
 

@@ -15,6 +15,8 @@ export const PRESETS = {
   'everything': { food: 'edit', rent: 'edit', water: 'edit', electricity: 'edit', internet: 'edit' },
 };
 
+import { menuOn } from './appsettings.js';
+
 // The bill category stored in Firestore ('act') belongs to the internet module.
 export const moduleOfBill = cat => (cat === 'act' ? 'internet' : cat);
 
@@ -45,12 +47,15 @@ export const can = (member, module, need, isOwner) => {
 export const canSeeAny = (member, modules, isOwner) => modules.some(m => can(member, m, 'view', isOwner));
 
 // Which app screens (menu ids) the person may open. Home, Other expenses and Household are always available.
-export function visibleScreens(member, isOwner) {
+// `app` holds the owner's menu switches (see appsettings.js). The Settings screen itself is for the owner only.
+export function visibleScreens(member, isOwner, app) {
   const v = m => can(member, m, 'view', isOwner);
   const out = ['home', 'other', 'household'];
   if (v('food')) out.push('food');
   if (v('rent') || v('water')) out.push('rent');
   if (v('electricity')) out.push('electricity');
   if (v('internet')) out.push('act');
-  return out;
+  const shown = out.filter(id => menuOn(app, id));
+  if (member && member.status === 'active' && (isOwner || member.role === 'owner')) shown.push('settings');
+  return shown;
 }

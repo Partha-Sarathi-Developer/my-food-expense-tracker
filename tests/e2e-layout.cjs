@@ -77,7 +77,7 @@ const ratio = (a, b) => { const l1 = lum(parse(a)), l2 = lum(parse(b)); return (
   await go('food');
   const dl = await p.evaluate(() => { const e = document.querySelector('.dl-pill'); return [getComputedStyle(e).color, '#1d8055']; });
   ck('Download pill text on its lightest green', ratio(dl[0], hex(dl[1])) >= 4.5, ratio(dl[0], hex(dl[1])).toFixed(2) + ':1');
-  const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-link, .dl-pill, #month')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  const tap = await p.evaluate(() => Array.from(document.querySelectorAll('.menu-link, .dl-pill, #month')).filter(e => !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
   ck('tap targets are at least 44px', tap.every(v => v >= 44), 'smallest ' + Math.round(Math.min(...tap)) + 'px');
 
   console.log('== screenshots');

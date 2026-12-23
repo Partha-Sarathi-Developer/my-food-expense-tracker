@@ -99,14 +99,14 @@
 
 <section class="stats" data-screen="food">
   <div class="stat"><div class="label">Weekdays</div><div class="value" id="weekdayCount">0</div></div>
-  <div class="stat"><div class="label">Afternoon</div><div class="value" id="afternoonTotal">₹0</div></div>
-  <div class="stat"><div class="label">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
+  <div class="stat"><div class="label" id="afternoonName">Afternoon</div><div class="value" id="afternoonTotal">₹0</div></div>
+  <div class="stat"><div class="label" id="eveningName">Evening</div><div class="value" id="eveningTotal">₹0</div></div>
   <div class="stat total"><div class="label">Total Spent</div><div class="value" id="grandTotal">₹0</div></div>
 </section>
 
 <section class="tracker" data-screen="food">
-  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><form class="price-form" id="priceForm" novalidate aria-label="Meal prices"><label>Afternoon ₹<input type="number" id="priceA" min="0" max="100000" step="1" inputmode="numeric"></label><label>Evening ₹<input type="number" id="priceE" min="0" max="100000" step="1" inputmode="numeric"></label><button type="submit">Save prices</button><button type="button" id="priceReset">Reset</button><span class="price-msg" id="priceMsg" role="status" aria-live="polite"></span></form></div>
-  <div class="row header"><div>Date</div><div>Day</div><div>Afternoon</div><div>Evening</div><div>Total</div></div>
+  <div class="tracker-head"><h2 id="monthTitle">Monthly Food Tracker</h2><form class="price-form" id="priceForm" novalidate aria-label="Meal prices"><label><span id="priceAName">Afternoon</span> ₹<input type="number" id="priceA" min="0" max="100000" step="1" inputmode="numeric"></label><label><span id="priceEName">Evening</span> ₹<input type="number" id="priceE" min="0" max="100000" step="1" inputmode="numeric"></label><button type="submit">Save prices</button><button type="button" id="priceReset">Reset</button><span class="price-owned" id="priceOwned"></span><span class="price-msg" id="priceMsg" role="status" aria-live="polite"></span></form></div>
+  <div class="row header"><div>Date</div><div>Day</div><div id="colAfternoon">Afternoon</div><div id="colEvening">Evening</div><div>Total</div></div>
   <div id="rows"></div>
 </section>
 
@@ -136,8 +136,8 @@
   <div class="bills-grid">
     <article class="bills-card" data-screen="rent" aria-labelledby="rentHeading">
       <h4 id="rentHeading">Room Rent</h4>
-      <div class="bills-line"><span>Rent</span><strong id="rentAmount"></strong></div>
-      <div class="bills-line"><span>Water charge</span><strong id="waterAmount"></strong></div>
+      <div class="bills-line"><span id="rentName">Rent</span><strong id="rentAmount"></strong></div>
+      <div class="bills-line"><span id="waterName">Water charge</span><strong id="waterAmount"></strong></div>
       <div class="bills-total"><span>Total</span><span id="rentTotal"></span></div>
     </article>
 
@@ -179,6 +179,8 @@
   </div>
 </section>
 
+<section class="hh hh-appset" id="appSettings" data-screen="settings" aria-label="Owner settings"></section>
+
 <!-- Shared household: roommates, shared food, rent/water/electricity/ACT split, live sync (see household/) -->
 <section class="hh" id="household" data-screen="household" aria-labelledby="hhHeading"><div class="hh-top"><h3 id="hhHeading">Household &middot; Roommates</h3></div><p class="hh-sub">Loading household sharing...</p></section>
 
@@ -196,6 +198,20 @@ try {
   const p = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null');
   if (p && validPrice(p.afternoon) && validPrice(p.evening)) { AFTERNOON_PRICE = p.afternoon; EVENING_PRICE = p.evening; }
 } catch (e) { /* bad saved prices: keep defaults */ }
+// The household owner can set prices and field names for everyone (household/app.js publishes window.appConfig).
+function mealPrice(monthKey, meal) {
+  const p = window.appConfig ? window.appConfig.amount(monthKey, meal) : null;
+  return p === null ? (meal === 'afternoon' ? AFTERNOON_PRICE : EVENING_PRICE) : p / 100;
+}
+function fieldLabel(key, fallback) { return (window.appConfig && window.appConfig.label(key)) || fallback; }
+function paintFieldNames(monthKey) {
+  const a = fieldLabel('afternoon', 'Afternoon'), e = fieldLabel('evening', 'Evening');
+  const set = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
+  set('#afternoonName', a); set('#eveningName', e); set('#colAfternoon', a); set('#colEvening', e); set('#priceAName', a); set('#priceEName', e);
+  const owned = !!window.appConfig && (window.appConfig.amount(monthKey, 'afternoon') !== null || window.appConfig.amount(monthKey, 'evening') !== null);
+  document.querySelectorAll('#priceForm label, #priceForm button').forEach(el => { el.hidden = owned; });
+  set('#priceOwned', owned ? a + ' = ₹' + mealPrice(monthKey, 'afternoon') + ' · ' + e + ' = ₹' + mealPrice(monthKey, 'evening') + ' (set by the household owner)' : '');
+}
 const KEY = 'weekday_food_expense_tracker_v4';
 const monthSelect = document.getElementById('month');
 const rows = document.getElementById('rows');
@@ -313,8 +329,8 @@ function renderHistory() {
     let monthTotal = 0;
     
     Object.values(mData).forEach(dayObj => {
-      if(dayObj.afternoon) monthTotal += AFTERNOON_PRICE;
-      if(dayObj.evening) monthTotal += EVENING_PRICE;
+      if(dayObj.afternoon) monthTotal += mealPrice(mKey, 'afternoon');
+      if(dayObj.evening) monthTotal += mealPrice(mKey, 'evening');
     });
 
     let card = document.createElement('div');
@@ -348,13 +364,15 @@ function render() {
   document.getElementById('dlMonth').textContent = new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 
   let totalA = 0, totalE = 0, grandTotal = 0;
+  const priceA = mealPrice(currentMonthKey, 'afternoon'), priceE = mealPrice(currentMonthKey, 'evening');
+  paintFieldNames(currentMonthKey);
 
   weekdays.forEach(d => {
     let dateKey = formatDateKey(d);
     let dayRecord = monthData[dateKey] || { afternoon: false, evening: false };
     
-    let aPrice = dayRecord.afternoon ? AFTERNOON_PRICE : 0;
-    let ePrice = dayRecord.evening ? EVENING_PRICE : 0;
+    let aPrice = dayRecord.afternoon ? priceA : 0;
+    let ePrice = dayRecord.evening ? priceE : 0;
     let dayTotal = aPrice + ePrice;
 
     totalA += aPrice;
@@ -371,11 +389,11 @@ function render() {
       <div class="day">${d.toLocaleDateString('en-IN', { weekday: 'short' })}</div>
       <label class="food-toggle">
         <input type="checkbox" data-date="${dateKey}" data-meal="afternoon" ${dayRecord.afternoon ? 'checked' : ''}>
-        <span>₹${AFTERNOON_PRICE}</span>
+        <span>₹${priceA}</span>
       </label>
       <label class="food-toggle">
         <input type="checkbox" data-date="${dateKey}" data-meal="evening" ${dayRecord.evening ? 'checked' : ''}>
-        <span>₹${EVENING_PRICE}</span>
+        <span>₹${priceE}</span>
       </label>
       <div class="amount">₹${dayTotal}</div>
     `;
@@ -456,14 +474,14 @@ function exportToExcel() {
   let tableRows = weekdays.map(date => {
     let dateKey = formatDateKey(date);
     let dayRecord = monthData[dateKey] || { afternoon: false, evening: false };
-    let afternoon = dayRecord.afternoon ? AFTERNOON_PRICE : 0;
-    let evening = dayRecord.evening ? EVENING_PRICE : 0;
+    let afternoon = dayRecord.afternoon ? mealPrice(monthKey, 'afternoon') : 0;
+    let evening = dayRecord.evening ? mealPrice(monthKey, 'evening') : 0;
     totalAfternoon += afternoon;
     totalEvening += evening;
     return `<tr><td>${date.toLocaleDateString('en-IN')}</td><td>${date.toLocaleDateString('en-IN', { weekday: 'long' })}</td><td>${afternoon}</td><td>${evening}</td><td>${afternoon + evening}</td></tr>`;
   }).join('');
   let monthName = new Date(year, month - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
-  let workbook = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><h2>${escapeHtml(monthName)} Food Expenses</h2><table border="1"><thead><tr><th>Date</th><th>Day</th><th>Afternoon (Rs)</th><th>Evening (Rs)</th><th>Total (Rs)</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr><th colspan="2">Total</th><th>${totalAfternoon}</th><th>${totalEvening}</th><th>${totalAfternoon + totalEvening}</th></tr></tfoot></table></body></html>`;
+  let workbook = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><h2>${escapeHtml(monthName)} Food Expenses</h2><table border="1"><thead><tr><th>Date</th><th>Day</th><th>${escapeHtml(fieldLabel('afternoon', 'Afternoon'))} (Rs)</th><th>${escapeHtml(fieldLabel('evening', 'Evening'))} (Rs)</th><th>Total (Rs)</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr><th colspan="2">Total</th><th>${totalAfternoon}</th><th>${totalEvening}</th><th>${totalAfternoon + totalEvening}</th></tr></tfoot></table></body></html>`;
   let blob = new Blob([workbook], { type: 'application/vnd.ms-excel' });
   let link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -530,6 +548,11 @@ render();
 
   const $ = id => document.getElementById(id);
   const monthSel = $('month');
+  // The household owner's amount for a month (in rupees), else the built-in one.
+  const std = (key, field, fallback) => { const p = window.appConfig ? window.appConfig.amount(key, field) : null; return p === null ? fallback : p / 100; };
+  const rentOf = key => std(key, 'rent', RENT), waterOf = key => std(key, 'water', WATER);
+  const rateOf = key => std(key, 'electricityRate', RATE), actOf = key => std(key, 'actQuarter', ACT_QUARTER);
+  const menuShown = id => !window.appConfig || window.appConfig.menuOn(id);
 
   // Money is handled in paise (integers) to avoid floating-point drift; always shown with 2 decimals.
   const toPaise = n => Math.round(n * 100);
@@ -561,7 +584,7 @@ render();
     if (!isPositive(curr)) return { error: 'Enter a positive current reading.' };
     if (curr < prev) return { error: 'Current reading cannot be below the previous reading.' };
     const units = curr - prev;
-    const bill = toPaise(units * RATE);
+    const bill = toPaise(units * rateOf(monthSel.value));
     const diff = prevBill == null ? null : bill - toPaise(prevBill);
     const pct = diff == null || toPaise(prevBill) === 0 ? null : (diff / toPaise(prevBill)) * 100;
     return { units, bill, diff, pct };
@@ -594,9 +617,10 @@ render();
       cls = r.diff > 0 ? 'up' : r.diff < 0 ? 'down' : '';
     }
     out.innerHTML = '<div class="bills-line"><span>Units consumed</span><strong id="unitsOut"></strong></div>' +
-      '<div class="bills-line"><span>Rate per unit</span><strong>' + fmt(toPaise(RATE)) + '</strong></div>' +
+      '<div class="bills-line"><span id="rateName"></span><strong>' + fmt(toPaise(rateOf(key))) + '</strong></div>' +
       '<div class="bills-total"><span>Bill</span><span id="billOut"></span></div>' +
       '<span class="bills-badge ' + cls + '" id="cmpOut"></span>';
+    $('rateName').textContent = fieldLabel('electricityRate', 'Rate per unit');
     $('unitsOut').textContent = r.units.toLocaleString('en-IN', { maximumFractionDigits: 2 });
     $('billOut').textContent = fmt(r.bill);
     $('cmpOut').textContent = cmp;
@@ -663,11 +687,16 @@ render();
   });
 
   // --- Fixed cards (rent and ACT Fibre) ---
-  $('rentAmount').textContent = fmt(toPaise(RENT));
-  $('waterAmount').textContent = fmt(toPaise(WATER));
-  $('rentTotal').textContent = fmt(toPaise(RENT) + toPaise(WATER));
-  $('actAmount').textContent = fmt(toPaise(ACT_QUARTER));
-  $('actMonthly').textContent = fmt(Math.round(toPaise(ACT_QUARTER) / 3));
+  function paintFixed(key) {
+    $('rentName').textContent = fieldLabel('rent', 'Rent');
+    $('waterName').textContent = fieldLabel('water', 'Water charge');
+    $('actHeading').textContent = fieldLabel('actQuarter', 'ACT Fibre');
+    $('rentAmount').textContent = fmt(toPaise(rentOf(key)));
+    $('waterAmount').textContent = fmt(toPaise(waterOf(key)));
+    $('rentTotal').textContent = fmt(toPaise(rentOf(key)) + toPaise(waterOf(key)));
+    $('actAmount').textContent = fmt(toPaise(actOf(key)));
+    $('actMonthly').textContent = fmt(Math.round(toPaise(actOf(key)) / 3));
+  }
 
   // --- Combined monthly total (all values in paise) ---
   // Food comes from the existing meal tracker's in-memory `store`; everything else from `bills`.
@@ -676,8 +705,8 @@ render();
     try {
       const days = (typeof store !== 'undefined' && store[key]) || {};
       Object.values(days).forEach(d => {
-        if (d && d.afternoon) total += toPaise(AFTERNOON_PRICE);
-        if (d && d.evening) total += toPaise(EVENING_PRICE);
+        if (d && d.afternoon) total += toPaise(mealPrice(key, 'afternoon'));
+        if (d && d.evening) total += toPaise(mealPrice(key, 'evening'));
       });
     } catch (e) { /* meal data unavailable: treat as not entered */ }
     return total;
@@ -688,12 +717,14 @@ render();
     const elecRaw = m.electricity && Number.isFinite(m.electricity.billAmount) ? toPaise(m.electricity.billAmount) : null;
     const other = (Array.isArray(m.otherExpenses) ? m.otherExpenses : [])
       .reduce((sum, it) => sum + (it && isPositive(it.amount) ? toPaise(it.amount) : 0), 0);
-    const rent = toPaise(RENT) + toPaise(WATER);
-    const act = Math.round(toPaise(ACT_QUARTER) / 3);          // monthly share of the 3-month plan
+    const rent = menuShown('rent') ? toPaise(rentOf(key)) + toPaise(waterOf(key)) : 0;
+    const act = menuShown('act') ? Math.round(toPaise(actOf(key)) / 3) : 0;   // monthly share of the 3-month plan
+    // A menu the owner switched off is left out of the totals (nothing is deleted).
+    const f = menuShown('food') ? food : 0, el = menuShown('electricity') ? elecRaw : null, o = menuShown('other') ? other : 0;
     return {
-      food, rent, elec: elecRaw, act, other,
-      total: food + rent + (elecRaw || 0) + act + other,
-      hasVariable: food > 0 || elecRaw != null || other > 0       // fixed charges alone are not "data"
+      food: f, rent, elec: el, act, other: o,
+      total: f + rent + (el || 0) + act + o,
+      hasVariable: f > 0 || el != null || o > 0       // fixed charges alone are not "data"
     };
   }
   const prevMonthKey = key => {
@@ -710,15 +741,16 @@ render();
 
     const parts = [
       ['Food (meals)', t.food, t.food > 0, '.tracker'],
-      ['Room rent + water', t.rent, true, '#rentHeading'],
+      ['Room rent + water', t.rent, menuShown('rent'), '#rentHeading'],
       ['Electricity bill', t.elec || 0, t.elec != null, '#elecHeading'],
-      ['ACT Fibre (monthly share)', t.act, true, '#actHeading'],
+      [fieldLabel('actQuarter', 'ACT Fibre') + ' (monthly share)', t.act, menuShown('act'), '#actHeading'],
       ['Other expenses', t.other, t.other > 0, '#otherHeading']
     ];
     $('combTotal').title = parts.filter(p => p[2]).map(p => fmt(p[1])).join(' + ') + ' = ' + fmt(t.total);
     const list = $('combRows');
     list.innerHTML = '';
-    parts.forEach(([label, amt, present, target]) => {
+    const menuOfTarget = { '.tracker': 'food', '#rentHeading': 'rent', '#elecHeading': 'electricity', '#actHeading': 'act', '#otherHeading': 'other' };
+    parts.filter(p => menuShown(menuOfTarget[p[3]])).forEach(([label, amt, present, target]) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -760,9 +792,11 @@ render();
     const prefill = isPositive(e.previousReading) ? e.previousReading : lastReading(key);
     prevEl.value = prefill == null ? '' : prefill;
     currEl.value = isPositive(e.currentReading) ? e.currentReading : '';
+    paintFixed(key);
     renderElectricity(key);
     renderOther(key);
   }
+  window.addEventListener('appconfig-change', () => { refresh(); });
   ['prevReading', 'currReading'].forEach(id => $(id).addEventListener('input', () => {
     const key = monthSel.value;
     persistElectricity(key);

@@ -108,3 +108,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .price-form button { padding: 6px 12px; border-radius: 8px; border: 1px solid #d1d8dd; background: #fff; font: inherit; cursor: pointer; }
 .price-form button[type="submit"] { background: var(--accent, #0f9d7a); color: #fff; border-color: transparent; }
 .price-form .price-msg { flex-basis: 100%; color: #5c6873; min-height: 1em; }
+
+/* Owner Settings screen */
+.hh-appset .as-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid #e5e9ec; font-weight: 600; }
+.hh-appset input[role="switch"] { width: 22px; height: 22px; }
+.hh-appset .as-field { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; border: 1px solid #e5e9ec; border-radius: 10px; margin: 0 0 10px; padding: 10px; }
+.hh-appset .as-field label { display: flex; flex-direction: column; flex: 1 1 130px; font-size: 13px; font-weight: 600; gap: 4px; }
+.hh-appset .as-field input { padding: 8px; border: 1px solid #d1d8dd; border-radius: 8px; font: inherit; min-width: 0; }
+.price-form label[hidden], .price-form button[hidden] { display: none; }
+.hh-appset .hh-tab[aria-selected="true"] { background: var(--accent, #19734a); border-color: var(--accent, #19734a); color: #fff; }

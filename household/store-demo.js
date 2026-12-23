@@ -4,6 +4,7 @@
 // It enforces the same membership and version rules as firestore.rules. It is NOT shared between devices.
 import { SCHEMA_VERSION } from './version.js';
 import { isValidModules, levelOf, moduleOfBill } from './permissions.js';
+import { menuOn, menuOfModule, cleanMenu, cleanLabels, cleanAmounts, isMonthKey } from './appsettings.js';
 import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
 
 const DB_KEY = 'household_demo_db_v1';
@@ -37,6 +38,7 @@ export function createDemoStore() {
   // Same access rules as firestore.rules: the owner has everything; a tenant gets what the owner set (default: bills yes, food no).
   const level = (h, m) => levelOf(h.members[user.uid], m, h.ownerUid === user.uid);
   const requireLevel = (h, m, need) => {
+    if (need === 'edit' && !menuOn(h.app, menuOfModule(m))) throw new PermissionError('The owner has switched this menu off.');
     const l = level(h, m);
     if (l === 'off' || (need === 'edit' && l !== 'edit')) throw new PermissionError(l === 'off' ? 'The owner has not given you access to this.' : 'You can view this but not change it.');
   };
@@ -189,6 +191,25 @@ export function createDemoStore() {
       save(db); notify();
     },
 
+    async setMenuEnabled(hid, menu, on) {
+      cleanMenu(menu, on); const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can change settings.');
+      const cur = h.app || { version: 0, menus: {}, labels: {} };
+      h.app = { ...cur, version: cur.version + 1, menus: { ...cur.menus, [menu]: on } };
+      audit(h, 'settings.update', 'menu ' + menu + (on ? ' on' : ' off')); save(db); notify();
+    },
+    async saveFields(hid, month, labels, amounts, expectedVersion) {
+      if (!isMonthKey(month)) throw new ValidationError('Choose the month the amounts start from.');
+      const names = cleanLabels(labels); const values = cleanAmounts(amounts);
+      const db = load(); const h = requireMember(db, hid);
+      if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can change settings.');
+      const cur = h.app || { version: 0, menus: {}, labels: {} };
+      if (cur.version !== expectedVersion) throw new ConflictError();
+      h.app = { ...cur, version: cur.version + 1, labels: names };
+      if (Object.keys(values).length) { h.rates = h.rates || {}; h.rates[month] = { ...h.rates[month], ...values }; }
+      audit(h, 'settings.update', 'fields ' + month); save(db); notify();
+    },
+
     async removeMember(hid, uid) {
       const db = load(); const h = requireMember(db, hid);
       if (h.ownerUid !== user.uid) throw new PermissionError('Only the owner can remove roommates.');
@@ -210,6 +231,7 @@ export function createDemoStore() {
           members: Object.values(h.members).map(x => ({ ...x })),
           food: lv('food') === 'off' ? [] : Object.entries(h.food).filter(([, f]) => want.has(f.month)).map(([id, f]) => ({ id, ...f })),
           bills, locks: { ...(h.locks || {}) }, unavailable: {},
+          app: { version: 0, menus: {}, labels: {}, ...(h.app || {}), rates: { ...(h.rates || {}) } },
         });
         onStatus && onStatus('demo');
       };

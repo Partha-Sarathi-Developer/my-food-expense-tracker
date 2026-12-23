@@ -11,7 +11,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   await p.goto('http://localhost:8765/');
   await p.waitForSelector('.menu-bar');
   const vis = async sel => p.locator(sel).first().isVisible();
-  ok(await p.locator('.menu-link').count() === 7, '7 menu items');
+  ok(await p.locator('.menu-link:visible').count() === 7, '7 menu items (Settings is owner only)');
   ok(await vis('#dashboard') && await vis('.comb-card') && !(await vis('.tracker')) && !(await vis('.bills-section')) && !(await vis('#household')), 'Home shows the dashboard and combined total only');
   // Food
   await p.click('a[href="#food"]');
