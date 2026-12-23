@@ -1,6 +1,6 @@
 /* Menu navigation + Food Expense week view.
    Classic script loaded after the tracker and bills scripts. Reuses the tracker's own
-   `store`, `KEY`, prices and render(); adds no storage keys and no dependencies. */
+   `store`, saveTick(), prices and render(); adds no storage keys and no dependencies. */
 (() => {
   'use strict';
 
@@ -8,7 +8,7 @@
     { id: 'home',        label: 'Home',        ico: '🏠' },
     { id: 'food',        label: 'Food',        title: 'Food Expense', desc: 'Tick your afternoon and evening meals each weekday, and set what each meal costs. See the week, the whole month and past months.', ico: '🍱' },
     { id: 'rent',        label: 'Rent & Water', title: 'Rent & Water', desc: 'Your fixed monthly room rent and water charge for the selected month.', ico: '🏢' },
-    { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at ₹8 per unit and the change from last month.', ico: '💡' },
+    { id: 'electricity', label: 'Electricity', title: 'Electricity', desc: 'Enter the meter readings to get the units used, the bill at the rate per unit and the change from last month.', ico: '💡' },
     { id: 'act',         label: 'ACT Fibre',   title: 'ACT Fibre', desc: 'Your internet plan: the 3-month charge and the monthly share that goes into your total.', ico: '🌐' },
     { id: 'other',       label: 'Other',       title: 'Other Expenses', desc: 'Add one-off costs such as gas or groceries and see the subtotal for the month.', ico: '🧾' },
     { id: 'settings',    label: 'Settings',    title: 'Settings', desc: 'Owner only: switch menus on or off and set field names and standard amounts.', ico: '⚙️' },
@@ -29,6 +29,9 @@
   // Settings appears only when the household code says this person is the owner.
   const isAllowed = id => id === 'home' || (allowed ? allowed.indexOf(id) >= 0 : id !== 'settings');
   window.screenAllowed = isAllowed;
+  // A link or reload asking for Settings arrives before the household code has said whether this person is the owner:
+  // remember it until that answer comes, or the person goes somewhere else.
+  let waiting = null;
   window.setAllowedScreens = list => {
     allowed = Array.isArray(list) ? list.slice() : null;
     links.forEach((a, key) => { a.parentElement.hidden = !isAllowed(key); });
@@ -36,19 +39,40 @@
     if (active && !isAllowed(active)) { const was = active; show('home', true); window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: was } })); }
     window.dispatchEvent(new CustomEvent('access-change'));
     if (typeof render === 'function') render();      // redraw the Home dashboard without hidden figures
+    if (!waiting) return;
+    const want = waiting;
+    if (isAllowed(want)) { show(want, true); return; }
+    if (location.hash === '#' + want) history.replaceState(null, '', '#home');
+    // No list means signed out, or not known yet: the household code sends that first on a reload, so keep waiting.
+    if (!list) return;
+    waiting = null;
+    window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: want } }));
   };
 
+  // The owner can rename the internet plan: carry that name to the menu, the headings and the tab title.
+  const nameOf = s => (s.id === 'act' ? fieldLabel('actQuarter', s.label) : s.label);
+  const titleOf = s => (s.id === 'act' ? nameOf(s) : s.title || '');
+  function paintTitles() {
+    const meta = SCREENS.find(s => s.id === active);
+    if (!meta) return;
+    const title = titleOf(meta);
+    const t = document.getElementById('screenTitle'); if (t) t.textContent = title;
+    if (topTitle) topTitle.textContent = nameOf(meta);
+    const ph = document.getElementById('pageHeadTitle'), pd = document.getElementById('pageHeadDesc');
+    if (ph) ph.textContent = title;
+    if (pd) pd.textContent = meta.desc || '';
+    document.title = meta.id === 'home' ? 'TenantTrack' : title + ' · TenantTrack';
+  }
+
   function show(id, push) {
+    waiting = null;
     if (IDS.indexOf(id) < 0) id = 'home';
     if (!isAllowed(id)) { const denied = id; id = 'home'; push = true; window.dispatchEvent(new CustomEvent('screen-denied', { detail: { id: denied } })); }
+    const moved = active !== null && active !== id;
     active = id;
     document.body.setAttribute('data-screen', id);
-    const meta = SCREENS.find(s => s.id === id) || {};
-    const t = document.getElementById('screenTitle'); if (t) t.textContent = meta.title || '';
-    if (topTitle) topTitle.textContent = meta.label || 'TenantTrack';
-    const ph = document.getElementById('pageHeadTitle'), pd = document.getElementById('pageHeadDesc');
-    if (ph) ph.textContent = meta.title || '';
-    if (pd) pd.textContent = meta.desc || '';
+    paintTitles();
+    if (moved && announcer) { const meta = SCREENS.find(s => s.id === id); announcer.textContent = titleOf(meta) || nameOf(meta); }   // read out the new screen
     tagged.forEach(el => {
       const wanted = el.getAttribute('data-screen').split(/\s+/);
       el.hidden = wanted.indexOf(id) < 0;
@@ -72,7 +96,7 @@
   // ---- Menu: a top bar with a button that opens a grouped side drawer ------
   const GROUPS = [['Daily', ['home', 'food']], ['Bills', ['rent', 'electricity', 'act', 'other']], ['Manage', ['household', 'settings']]];
   const groups = [];
-  let drawer, backdrop, opener, topTitle, subtitle;
+  let drawer, backdrop, opener, topTitle, subtitle, announcer;
 
   const isOpen = () => drawer.classList.contains('open');
   // Everything behind the open drawer is made inert, so focus and screen readers stay inside it.
@@ -124,7 +148,10 @@
     drawer.setAttribute('aria-label', 'Main menu');
     const head = el('div', 'menu-head');
     subtitle = el('span', 'menu-sub', 'Personal tracker');
-    head.append(el('strong', null, 'TenantTrack'), subtitle);
+    const shut = el('button', 'menu-close', '✕'); shut.type = 'button';   // for touch screen readers: no Escape key, no visible backdrop
+    shut.setAttribute('aria-label', 'Close menu');
+    shut.addEventListener('click', () => closeMenu(true));
+    head.append(shut, el('strong', null, 'TenantTrack'), subtitle);
     drawer.appendChild(head);
     GROUPS.forEach(([name, ids]) => {
       const box = el('div', 'menu-group');
@@ -136,8 +163,12 @@
       drawer.appendChild(box);
     });
 
+    // Outside the page content, so it is there on every screen (the sticky month bar is not).
+    announcer = el('p', 'sr-only'); announcer.id = 'screenAnnounce';
+    announcer.setAttribute('aria-live', 'polite');
+
     document.body.prepend(bar);
-    document.body.append(backdrop, drawer);
+    document.body.append(backdrop, drawer, announcer);
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenu(true); });
   }
   // The household code names the household and the person's role under the app name.
@@ -159,17 +190,6 @@
     return { afternoon: !!(rec && rec.afternoon), evening: !!(rec && rec.evening) };
   }
 
-  function setMeal(dateKey, meal, on) {
-    const mKey = dateKey.slice(0, 7);
-    if (!store[mKey] || typeof store[mKey] !== 'object') store[mKey] = {};
-    if (!store[mKey][dateKey]) store[mKey][dateKey] = { afternoon: false, evening: false };
-    store[mKey][dateKey][meal] = on;
-    localStorage.setItem(KEY, JSON.stringify(store));
-    window.dispatchEvent(new CustomEvent('meal-saved', { detail: { date: dateKey } }));
-    buildMonthOptions();
-    render();                       // re-renders the monthly table, history and this view
-  }
-
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -186,6 +206,7 @@
     const head = el('div', 'wk-head');
     const prev = el('button', 'wk-nav', '‹'); prev.type = 'button'; prev.setAttribute('aria-label', 'Previous week');
     const next = el('button', 'wk-nav', '›'); next.type = 'button'; next.setAttribute('aria-label', 'Next week');
+    prev.setAttribute('data-focus', 'prev'); next.setAttribute('data-focus', 'next');
     prev.onclick = () => { anchor = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate() - 7); renderWeek(); };
     next.onclick = () => { anchor = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate() + 7); renderWeek(); };
     const title = el('h2', null, 'Week of ' + fmtD(days[0]) + ' – ' + fmtD(days[6]) + ' ' + days[6].getFullYear());
@@ -214,8 +235,9 @@
           const label = el('label', 'food-toggle');
           const cb = document.createElement('input');
           cb.type = 'checkbox'; cb.checked = rec[meal];
-          cb.setAttribute('aria-label', WEEKDAYS[i] + ' ' + fmtD(d) + ' ' + meal + ' ₹' + price);
-          cb.onchange = () => setMeal(key, meal, cb.checked);
+          cb.setAttribute('aria-label', WEEKDAYS[i] + ' ' + fmtD(d) + ' ' + mealName(meal) + ' ₹' + price);
+          cb.setAttribute('data-focus', key + ' ' + meal);
+          cb.onchange = () => saveTick(key, meal, cb.checked);   // index.html: saves, then redraws table, history and this view
           label.append(cb, el('span', null, '₹' + price));
           row.appendChild(label);
         });
@@ -228,7 +250,9 @@
 
     const foot = el('div', 'wk-foot');
     foot.append(el('span', null, 'Week total'), el('span', null, '₹' + weekTotal.toLocaleString('en-IN')));
+    const restoreFocus = holdFocus(host);
     host.replaceChildren(head, header, list, foot);
+    restoreFocus();
   }
 
   // Keep the week view in sync whenever the tracker re-renders (ticks, month change, history tap).
@@ -236,13 +260,31 @@
   render = function () { originalRender(); renderWeek(); };
   monthSelect.onchange = render;
 
+  // The app can stay open past midnight, or into a new month: catch up when the person comes back to it.
+  let shownDay = new Date().toDateString();
+  function catchUp() {
+    if (document.visibilityState === 'hidden' || new Date().toDateString() === shownDay) return;
+    shownDay = new Date().toDateString();
+    anchor = new Date();
+    rollMonth();
+    render();
+  }
+  document.addEventListener('visibilitychange', catchUp);
+  window.addEventListener('focus', catchUp);
+
   buildMenu();
+  window.addEventListener('appconfig-change', () => {
+    const link = links.get('act'); if (link) link.lastChild.textContent = nameOf(SCREENS.find(s => s.id === 'act'));
+    paintTitles();
+  });
   const fromHash = location.hash.slice(1);
   const joining = /[?&]join=/.test(location.search);
-  go(IDS.indexOf(fromHash) >= 0 || ALIAS[fromHash] ? fromHash : (joining ? 'household' : 'home'), false);
+  const first = IDS.indexOf(fromHash) >= 0 || ALIAS[fromHash] ? fromHash : (joining ? 'household' : 'home');
+  if (first === 'settings') { go('home', false); waiting = first; } else go(first, false);
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
     closeMenu(false);
+    waiting = null;
     if (ALIAS[id]) go(id, false); else if (IDS.indexOf(id) >= 0 && id !== active) show(id, false);
   });
   renderWeek();

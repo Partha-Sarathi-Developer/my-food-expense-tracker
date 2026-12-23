@@ -11,7 +11,7 @@ To switch on Live mode you need a free Firebase project. The free (Spark) plan i
 
 1. Open https://console.firebase.google.com and click **Add project**.
 2. In **Project settings > General > Your apps**, add a **Web app** (the `</>` icon). Copy the `firebaseConfig` values it shows.
-3. Paste them into `household/firebase-config.js` as `export const firebaseConfig = { ... };` (replace the `null`). This config is not a secret; the security rules protect your data.
+3. Paste them into `household/config/production.js` as `export const firebaseConfig = { ... };` (see **Environments and settings** below). Leave `household/firebase-config.js` as it is: it only picks the environment. This config is not a secret; the security rules protect your data.
 
 ## 2. Turn on sign-in
 
@@ -36,22 +36,33 @@ Do not skip step 3. Without the rules your data is either closed to everyone (pr
 - **Food** is separate from **Home Bills**; each is split on its own, then combined in **Settle up**.
 - Splits use whole paise with the largest-remainder rule, so the shares always add up exactly (for example rent 7,000.00 among 3 is 2,333.34 / 2,333.33 / 2,333.33).
 - Two people editing the same bill: the second save is refused with a message and the card reloads to the latest values; unsaved edits are never overwritten silently.
-- Offline: food entries you add are queued and sent when you reconnect. Editing a saved bill needs a connection.
+- Offline: food entries you add are saved on the device and sent when you reconnect. Changing an entry that is already saved needs a connection.
+- Amounts accept a dot or a comma for decimals (`12.50` or `12,50`).
+- Settle up counts everything you are allowed to see, including sections the owner has switched off in Settings (it says so), so switching a menu off never changes who owes whom.
+- Internet and field names are shown as plain text on every device.
 - Removing a roommate cuts their access immediately; old expenses keep their name.
 
-## Your personal meal ticks (synced to your account),,- The personal tracker still saves on the device first and works with no sign-in.,- When you sign in with Google (Household screen), every tick is also stored in Firebase at `users/{your id}/meals/{YYYY-MM-DD}` (one small document per day: date, month, afternoon, evening, updatedAt). Ticks from your other devices arrive live. The Food screen shows the status: saved on this device, syncing, offline, or synced.,- First sign-in on a device keeps every tick from both sides (nothing is lost). Unticking stores false; days are never deleted.,- These documents are private to you: the rules allow only your own account to read or write them, and household members and the owner cannot see them.,- If a different account signs in on a browser that already synced another account, sync is paused for it so one person's ticks are never copied into another account.,- **After updating, publish the new `firestore.rules` again** (Firestore > Rules > paste the whole file > Publish). Without it the ticks stay on the device and the Food screen shows a sync error.,,## Who can see what (owner-based access)
+## Your personal meal ticks (synced to your account)
+
+- The personal tracker still saves on the device first and works with no sign-in.
+- When you sign in with Google (Household screen), every tick is also stored in Firebase at `users/{your id}/meals/{YYYY-MM-DD}` (one small document per day: date, month, afternoon, evening, updatedAt). Ticks from your other devices arrive live. The Food screen shows the status: saved on this device, syncing, offline, or synced.
+- The first sign-in on a device keeps every tick from both sides (nothing is lost). After that your account is the record: an unticked meal stays unticked on your other devices. Days you change while offline or signed out are uploaded when you are back. Unticking stores false; days are never deleted.
+- These documents are private to you: the rules allow only your own account to read or write them, and household members and the owner cannot see them.
+- If a different account signs in on a browser that already synced another account, sync is paused for it so one person's ticks are never copied into another account.
+- **After updating, publish the new `firestore.rules` again** (Firestore > Rules > paste the whole file > Publish).
+
+## Who can see what (owner-based access)
 
 - Only the household owner configures access. Open **Household > Who can see what (owner)** and choose, for each roommate, **Hidden**, **View only** or **Can edit** for Food, Rent, Water, Electricity and Internet. Changes are saved at once and reach the roommate's devices within about a second, with no reload.
 - By default a roommate sees the home bills but **not the owner's food**. When you add a roommate you pick what they start with (home bills only, view home bills only, or everything).
 - Hidden means the menu item, tab, card and dashboard figures disappear, a direct link such as `#food` goes to Home, and the server (`firestore.rules`) refuses their requests, so it cannot be bypassed from a script or the browser console.
 - The owner always has full access. Turning something off keeps the history; the roommate just cannot see it.
-- **After updating, publish the new `firestore.rules` (rules version 6).** Until you do, the server does not enforce any of this and the app only hides things.
+- **After updating, publish the new `firestore.rules` (rules version 8).** Until the rules are published, the server does not enforce the newest checks.
+- The owner's standard amounts (Settings) can be read by every active member, even for a section that is hidden from them. Do not treat them as secret.
 - Tests: `npm run test:rules` (rules), `npm run test:access` (real store and rules in the emulators), `node tests/e2e-access.cjs` (browser, Demo mode).
 
 ## Not included yet
 
-- Custom (unequal) split percentages in the screen. The split logic and stored data already support weights.
-- Locking a finished month.
 - Moving your old single-browser data into a household (personal ticks sync to your own account, not into the household).
 
 ## Environments and settings
@@ -117,4 +128,4 @@ Changing the currency does not convert existing amounts. It relabels them.
 
 - The household owner gets a **Settings** menu. **Menus** switches Food, Rent & Water, Electricity, ACT Fibre and Other on or off for everyone; a switched-off menu refuses new entries, and nothing is deleted.
 - **Fields and amounts** renames fields and sets the standard rent, water, rate per unit, ACT Fibre and meal prices from a chosen month; earlier months keep their values. Once the owner sets meal prices, they replace each person's own price boxes.
-- Publish the new `firestore.rules` (version 7) before using it.
+- Publish the new `firestore.rules` (version 8) before using it.

@@ -6,6 +6,8 @@
 //   npx firebase emulators:start --only auth,firestore --project roomate-expenses-3f5b4
 // Run:  node tests/e2e-meals-sync.cjs
 const { chromium } = require('playwright-core');
+const fs = require('fs');
+const path = require('path');
 const { clickMenu } = require('./menu-helper.cjs');
 
 const URL = 'http://localhost:8765/';
@@ -18,6 +20,12 @@ const ck = (name, ok, extra) => { ok ? pass++ : fail++; console.log((ok ? 'PASS 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (e) { /* retry */ } await sleep(250); } return false; }
 
+// Set RULES_FILE to run against other rules, e.g. the ones still published while a new version waits to be.
+const RULES = fs.readFileSync(process.env.RULES_FILE || path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+async function loadRules(content) {
+  const r = await fetch(`http://127.0.0.1:8181/emulator/v1/projects/${P}:securityRules`, { method: 'PUT', body: JSON.stringify({ rules: { files: [{ content }] } }) });
+  if (!r.ok) throw new Error('could not load rules: HTTP ' + r.status);
+}
 async function clearEmulators() {
   await fetch(`http://127.0.0.1:8181/emulator/v1/projects/${P}/databases/(default)/documents`, { method: 'DELETE' });
   await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${P}/accounts`, { method: 'DELETE' });
@@ -37,6 +45,11 @@ const dayKey = i => { const d = new Date(monday); d.setDate(d.getDate() + i); re
 // Week-view tick boxes in DOM order: Mon aft 0, Mon eve 1, Tue aft 2, Tue eve 3, Wed aft 4, Wed eve 5, Thu aft 6, Thu eve 7, Fri aft 8, Fri eve 9
 const box = (p, i) => p.locator('#weekView .wk-row:not(.header) input').nth(i);
 const chipText = p => p.locator('#mealSync').innerText();
+const synced = p => until(async () => /Synced to your account/.test(await chipText(p)));
+const dirtyDays = p => p.evaluate(() => JSON.parse(localStorage.getItem('tt_meals_dirty_v1') || '[]'));
+const stored = async (uid, i) => (await storedMeals(uid))[dayKey(i)] || null;
+const storedIs = (uid, i, meal, value) => until(async () => { const m = await stored(uid, i); return !!m && m[meal] === value; });
+async function signOut(p) { await clickMenu(p, 'household'); await p.click('#hhSignOut'); await p.waitForSelector('#hhSignIn'); await clickMenu(p, 'food'); }
 
 async function newPage(ctx, errs, name) {
   const p = await ctx.newPage();
@@ -58,6 +71,7 @@ const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', fires
 
 (async () => {
   await clearEmulators();
+  await loadRules(RULES);
   const b = await chromium.launch({ channel: 'msedge', headless: true });
   const errs = [];
 
@@ -120,6 +134,93 @@ const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', fires
   await sleep(1500);
   ck('nothing was uploaded for the other account', Object.keys(await storedMeals(uidC)).length === 0);
   ck('Asha\'s data is untouched by that', Object.keys(await storedMeals(uidA)).sort().join() === [dayKey(0), dayKey(1), dayKey(2), dayKey(3)].join());
+
+  console.log('== a second device that was closed does not bring back a meal unticked elsewhere');
+  ck('both devices show Wednesday evening', (await box(A, 5).isChecked()) && (await box(B, 5).isChecked()));
+  await B.close();
+  await box(A, 5).uncheck();
+  ck('untick on A is stored', !!(await storedIs(uidA, 2, 'e', false)));
+  let B2 = await newPage(ctxB, errs, 'B');
+  ck('reopened B shows it unticked', !!(await synced(B2)) && !!(await until(async () => !(await box(B2, 5).isChecked()))), await chipText(B2));
+  await sleep(1500);
+  ck('reopened B did not tick it again in the account', (await stored(uidA, 2)).e === false);
+  await A.reload(); await A.waitForSelector('#weekView .wk-row');
+  ck('A still shows it unticked after a reload', !!(await synced(A)) && !(await box(A, 5).isChecked()));
+
+  console.log('== unticked while the account cannot be reached: the untick wins after reconnect');
+  const unreachable = /127\.0\.0\.1:8181/;
+  await ctxB.route(unreachable, r => r.abort());
+  await B2.reload(); await B2.waitForSelector('#weekView .wk-row');
+  ck('the device still shows Thursday afternoon ticked', await box(B2, 6).isChecked());
+  await box(B2, 6).uncheck();
+  await sleep(1500);
+  ck('account not changed yet', (await stored(uidA, 3)).a === true);
+  await ctxB.unroute(unreachable);
+  ck('after reconnect the account has it unticked', !!(await until(async () => (await stored(uidA, 3)).a === false, 90000)));
+  ck('and the box stays unticked', !!(await synced(B2)) && !(await box(B2, 6).isChecked()), await chipText(B2));
+  ck('nothing is left waiting to be sent', !!(await until(async () => (await dirtyDays(B2)).length === 0)), JSON.stringify(await dirtyDays(B2)));
+
+  console.log('== unticked while signed out: sent at the next sign-in');
+  await box(A, 0).check();
+  ck('Monday afternoon stored', !!(await storedIs(uidA, 0, 'a', true)));
+  await signOut(A);
+  await box(A, 0).uncheck();
+  await signIn(A, 'asha@example.com', 'Asha');
+  ck('the signed-out untick reaches the account', !!(await storedIs(uidA, 0, 'a', false)) && !(await box(A, 0).isChecked()));
+
+  console.log('== the account refuses a change (for example rules that are not published yet)');
+  await box(A, 7).check();                                                  // Thursday evening, accepted
+  ck('Thursday evening stored', !!(await storedIs(uidA, 3, 'e', true)));
+  ck('chip synced', !!(await synced(A)));
+  await loadRules(RULES.replace('&& mealsAllowed(uid)', '&& false'));
+  await sleep(1000);
+  await box(A, 7).uncheck();                                                // a change to a stored day, which gets rolled back
+  await box(A, 9).check();                                                  // and a day the account has never seen
+  const refused = p => until(async () => /Could not sync your meals/.test(await chipText(p)));
+  ck('chip reports the refusal', !!(await refused(A)), await chipText(A));
+  await sleep(2000);
+  ck('the local untick and tick both stay', !(await box(A, 7).isChecked()) && (await box(A, 9).isChecked()));
+  ck('chip still does not claim to be synced', /Could not sync/.test(await chipText(A)), await chipText(A));
+  ck('both days wait to be sent', (await dirtyDays(A)).sort().join() === [dayKey(3), dayKey(4)].join(), JSON.stringify(await dirtyDays(A)));
+  await A.reload(); await A.waitForSelector('#weekView .wk-row');
+  ck('a reload keeps them too', !!(await refused(A)) && !(await box(A, 7).isChecked()) && (await box(A, 9).isChecked()));
+  await loadRules(RULES);
+  await sleep(1000);
+  await box(A, 2).check();                                                  // the next change that works retries the rest
+  ck('after the account accepts changes again, all of them arrive', !!(await storedIs(uidA, 3, 'e', false)) && !!(await storedIs(uidA, 4, 'e', true)) && !!(await storedIs(uidA, 1, 'a', true)));
+  ck('chip synced again, nothing waiting', !!(await synced(A)) && !!(await until(async () => (await dirtyDays(A)).length === 0)), await chipText(A));
+
+  console.log('== ticks made by another account on the same browser never reach the first one');
+  await signOut(A);
+  await signIn(A, 'bala@example.com', 'Bala');
+  ck('sync paused for the second account', !!(await until(async () => /sync is paused/i.test(await chipText(A)))));
+  await box(A, 3).check();                                                  // Tuesday evening: the account has this day
+  await A.click('#weekView [aria-label="Next week"]');
+  await box(A, 0).check();                                                  // next Monday: the account has never seen it
+  await signOut(A);
+  await signIn(A, 'asha@example.com', 'Asha');
+  ck('first account is synced again', !!(await synced(A)), await chipText(A));
+  await sleep(2000);
+  ck('the other person\'s ticks were not uploaded', (await stored(uidA, 1)).e === false && !(await stored(uidA, 7)), JSON.stringify([await stored(uidA, 1), await stored(uidA, 7)]));
+  await box(A, 1).check();                                                  // the first account changes that day itself
+  ck('a day the first account changes itself syncs again', !!(await storedIs(uidA, 7, 'e', true)));
+
+  console.log('== delete the account, then sign up again on the same device');
+  const ctxE = await b.newContext({ viewport: { width: 390, height: 900 } }); await ctxE.addInitScript(emulatorInit);
+  const E = await newPage(ctxE, errs, 'E'); E.on('dialog', d => d.accept());
+  await signIn(E, 'dev@example.com', 'Dev');
+  await clickMenu(E, 'household'); await E.fill('#hhHName', 'Dev flat'); await E.click('#hhCreate'); await E.waitForSelector('#hhMembers');
+  const oldUid = await until(() => uidOf('dev@example.com'));
+  await clickMenu(E, 'food'); await box(E, 1).check();
+  ck('tick stored for the first account', !!(await storedIs(oldUid, 0, 'e', true)));
+  await clickMenu(E, 'household'); await E.click('#hhDeleteAcct'); await E.waitForSelector('#hhSignIn');
+  ck('account and its ticks are deleted', !(await uidOf('dev@example.com')) && Object.keys(await storedMeals(oldUid)).length === 0);
+  await signIn(E, 'dev@example.com', 'Dev');
+  const newUid = await until(async () => { const id = await uidOf('dev@example.com'); return id && id !== oldUid ? id : null; });
+  ck('sync is not paused for the new account', !!(await synced(E)), await chipText(E));
+  await box(E, 3).check();
+  ck('the new account stores new ticks', !!(await storedIs(newUid, 1, 'e', true)));
+  ck('but not the ticks of the deleted account', !(await stored(newUid, 0)), JSON.stringify(await storedMeals(newUid)));
 
   console.log('== health');
   ck('no JS errors', errs.length === 0, errs.join(' | '));

@@ -3,9 +3,10 @@
 import { SCHEMA_VERSION } from './version.js';
 import { MODULES, isValidModules, levelOf, moduleOfBill } from './permissions.js';
 import { cleanMenu, cleanLabels, cleanAmounts, isMonthKey } from './appsettings.js';
-import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth } from './validate.js';
+import { ConflictError, PermissionError, ValidationError, cleanFood, cleanBill, cleanName, cleanChoices, cleanFeedback, isMonth, MAX_WEIGHT } from './validate.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const SIGN_IN_AGAIN = 'For safety, sign out, sign in again, then delete your account right away.';
 const monthNow = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const randomCode = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ALPHABET[b % ALPHABET.length]).join('');
@@ -42,6 +43,21 @@ export async function createFirebaseStore(config) {
   const H = hid => doc(db, 'households', hid);
   const auditRef = hid => doc(collection(db, 'households', hid, 'audit'));
   const auditData = (action, detail) => ({ actor: user.uid, action, detail: String(detail || '').slice(0, 200), at: serverTimestamp() });
+  // Your own record in a household, or null when you may not read it: the rules show members only to ACTIVE members, so
+  // a household you left or were removed from answers "permission-denied". Anything else (offline) is still an error.
+  const ownMember = async hid => {
+    try { const s = await getDoc(doc(db, 'households', hid, 'members', user.uid)); return s.exists() ? s.data() : null; }
+    catch (e) { if (e && e.code === 'permission-denied') return null; throw e; }
+  };
+  // The rules refuse a write made from an old version before the SDK can retry the transaction, so losing a race looks
+  // like "not allowed". Read again: if the document has moved on, say that instead.
+  const lostRace = async (err, ref, expectedVersion) => {
+    if (err && err.code === 'permission-denied') {
+      try { const s = await fs.getDocFromServer(ref); if ((s.exists() ? s.data().version : 0) !== expectedVersion) return new ConflictError(); }
+      catch (e) { /* cannot read it: keep the first error */ }
+    }
+    return mapError(err);
+  };
 
   return {
     mode: 'firebase',
@@ -55,8 +71,12 @@ export async function createFirebaseStore(config) {
         const code = e && e.code;
         // Closed the window or clicked twice: not an error worth showing.
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
-        // Popup blocked (common on phones and in-app browsers): use a full-page redirect instead.
-        if (code === 'auth/popup-blocked') { await authMod.signInWithRedirect(auth, provider); return; }
+        // Popup blocked (common on phones and in-app browsers). A full-page redirect only works when this page is served
+        // from the sign-in domain itself: elsewhere browsers block the storage it needs and the person comes back signed out.
+        if (code === 'auth/popup-blocked') {
+          if (location.host === config.authDomain) { await authMod.signInWithRedirect(auth, provider); return; }
+          throw new Error('The sign-in window was blocked. Allow pop-ups for this site, or open it in your browser rather than inside another app.');
+        }
         if (code === 'auth/unauthorized-domain') throw new Error('This website address is not allowed to sign in yet. Ask the owner to add it in Firebase Authentication > Settings > Authorized domains.');
         throw e;
       }
@@ -219,13 +239,13 @@ export async function createFirebaseStore(config) {
       try {
         const ids = await this.getMyHouseholds();
         for (const hid of ids) {
-          const mem = await getDoc(doc(db, 'households', hid, 'members', user.uid));
-          if (!mem.exists() || mem.data().status !== 'active') { out.households.push({ id: hid, membership: mem.exists() ? mem.data() : null }); continue; }
+          const mem = await ownMember(hid);
+          if (!mem || mem.status !== 'active') { out.households.push({ id: hid, membership: mem }); continue; }
           const hh = await getDoc(H(hid));
           const mine = [];
           try { (await getDocs(query(collection(db, 'households', hid, 'foodEntries'), where('createdBy', '==', user.uid)))).forEach(d => mine.push({ id: d.id, ...d.data() })); }
           catch (e) { /* no food access in this household: nothing to export from it */ }
-          out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem.data(), foodEntriesYouAdded: mine });
+          out.households.push({ id: hid, name: hh.exists() ? hh.data().name : '', membership: mem, foodEntriesYouAdded: mine });
         }
         (await getDocs(collection(db, 'users', user.uid, 'meals'))).forEach(d => out.meals.push({ date: d.id, ...d.data() }));
         (await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)))).forEach(d => out.feedback.push({ id: d.id, ...d.data() }));
@@ -237,26 +257,35 @@ export async function createFirebaseStore(config) {
     // Shared expenses you added stay (the other members need them for settling up); they keep your name.
     // The owner of a household with other active members must transfer ownership first.
     async deleteMyAccount() {
-      need();
+      const { uid } = need();   // "user" is already null once the account is gone
       try {
+        // Firebase deletes an account only after a recent sign-in, so check that before touching any data. Both times
+        // come from a freshly issued token, so a wrong clock on this device does not matter.
+        const t = (await auth.currentUser.getIdTokenResult(true)).claims;
+        if (t.iat - t.auth_time > 4 * 60) throw new ValidationError(SIGN_IN_AGAIN);
+        // Read and check every household before the first write, so a refusal leaves everything as it was.
+        const leaving = [];
         for (const hid of await this.getMyHouseholds()) {
-          const mem = await getDoc(doc(db, 'households', hid, 'members', user.uid));
-          if (!mem.exists() || mem.data().status !== 'active') continue;
-          if (mem.data().role === 'owner') {
+          const mem = await ownMember(hid);
+          if (!mem || mem.status !== 'active') continue;
+          if (mem.role === 'owner') {
             const all = await getDocs(collection(db, 'households', hid, 'members'));
             if (all.docs.some(d => d.id !== user.uid && d.data().status === 'active')) throw new ValidationError('Hand over ownership of your household first.');
             continue; // sole member: nothing to hand over
           }
-          await updateDoc(doc(db, 'households', hid, 'members', user.uid), { status: 'removed', removedAt: serverTimestamp() });
+          leaving.push(hid);
         }
+        for (const hid of leaving) await updateDoc(doc(db, 'households', hid, 'members', user.uid), { status: 'removed', removedAt: serverTimestamp() });
         const meals = await getDocs(collection(db, 'users', user.uid, 'meals'));
         for (let i = 0; i < meals.docs.length; i += 400) { const b = writeBatch(db); meals.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
         const notes = await getDocs(query(collection(db, 'feedback'), where('createdBy', '==', user.uid)));
         for (const d of notes.docs) await fs.deleteDoc(d.ref);
         await fs.deleteDoc(doc(db, 'users', user.uid));
         await authMod.deleteUser(auth.currentUser);
+        window.dispatchEvent(new CustomEvent('account-deleted', { detail: { uid } }));   // meals-sync frees this device
       } catch (e) {
-        if (e && e.code === 'auth/requires-recent-login') throw new Error('For safety, sign out, sign in again, then delete your account right away.');
+        if (e && e.code === 'auth/requires-recent-login') throw new Error(SIGN_IN_AGAIN);
+        if (e && e.code === 'auth/network-request-failed') throw new Error('You appear to be offline. Try again when connected.');
         throw mapError(e);
       }
     },
@@ -325,31 +354,36 @@ export async function createFirebaseStore(config) {
           if (Object.keys(values).length) tx.set(rateRef, { householdId: hid, ...values, updatedBy: user.uid, updatedAt: serverTimestamp() }, { merge: true });
           tx.set(auditRef(hid), auditData('settings.update', 'fields ' + month + ' ' + Object.keys(values).join(' ')));
         });
-      } catch (e) { throw mapError(e); }
+      } catch (e) { throw await lostRace(e, ref, expectedVersion); }
     },
 
     // One live listener per collection. Any change anywhere is pushed to cb() as a fresh merged snapshot.
     subscribe(hid, months, cb, onStatus) {
       const state = { household: null, members: [], food: [], bills: {}, locks: {}, app: { version: 0, menus: {}, labels: {}, rates: {} } };
       const pending = new Set(); let denied = false; let queued = false;
+      let householdLoaded = false, membersLoaded = false;
       const dyn = {};            // listeners that depend on this person's access: key -> unsubscribe
+      const answered = new Set();   // listeners the server has answered: until all have, a view is only partly loaded
       const unavailable = {};    // modules whose listener was refused: only that part is blank, the household keeps working
       const emit = () => {
+        // Nothing to report until both are known: a half-loaded view reads as "you are not a member" or "no access".
+        if (!denied && !(householdLoaded && membersLoaded)) return;
         if (queued) return; queued = true;
         Promise.resolve().then(() => {
           queued = false;
           if (denied || !state.household) { cb(null); return; }
-          cb({ household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks, app: { ...state.app }, unavailable: { ...unavailable } });
+          const ready = ['h', 'm', 'l', ...Object.keys(dyn)].every(k => answered.has(k));
+          cb({ ready, household: state.household, members: state.members, food: state.food, bills: state.bills, locks: state.locks, app: { ...state.app }, unavailable: { ...unavailable } });
           onStatus && onStatus(!navigator.onLine ? 'offline' : pending.size ? 'pending' : 'live');
         });
       };
-      const track = (key, snap) => { if (snap.metadata.hasPendingWrites || (snap.metadata.fromCache && !navigator.onLine)) pending.add(key); else pending.delete(key); };
+      const track = (key, snap) => { if (!snap.metadata.fromCache || !navigator.onLine) answered.add(key); if (snap.metadata.hasPendingWrites || (snap.metadata.fromCache && !navigator.onLine)) pending.add(key); else pending.delete(key); };
       const fail = () => { denied = true; emit(); };
       const unsubs = [];
       const ms10 = months.slice(0, 10);
       // Start or stop the food and bill listeners to match what the owner currently allows this person.
       // Nothing is requested before the first members snapshot, so a tenant never triggers refused reads.
-      const stopDyn = key => { if (dyn[key]) { dyn[key](); delete dyn[key]; pending.delete(key); } };
+      const stopDyn = key => { if (dyn[key]) { dyn[key](); delete dyn[key]; pending.delete(key); answered.delete(key); } };
       const applyAccess = () => {
         const me = user && state.members.find(m => m.uid === user.uid); if (!me || !state.household) return;
         const owner = state.household.ownerUid === user.uid;
@@ -379,12 +413,12 @@ export async function createFirebaseStore(config) {
         });
       };
       unsubs.push(onSnapshot(H(hid), { includeMetadataChanges: true }, s => {
-        track('h', s);
+        track('h', s); householdLoaded = true;
         state.household = s.exists() ? { id: hid, name: s.data().name, ownerUid: s.data().ownerUid, settings: s.data().settings || {} } : null;
         applyAccess(); emit();
       }, fail));
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'members'), { includeMetadataChanges: true }, s => {
-        track('m', s); state.members = s.docs.map(d => ({ uid: d.id, ...d.data() })); applyAccess(); emit();
+        track('m', s); membersLoaded = true; state.members = s.docs.map(d => ({ uid: d.id, ...d.data() })); applyAccess(); emit();
       }, fail));
       unsubs.push(onSnapshot(collection(db, 'households', hid, 'months'), { includeMetadataChanges: true }, s => {
         track('l', s); state.locks = {}; s.docs.forEach(d => { state.locks[d.id] = d.data().locked === true; }); emit();
@@ -427,7 +461,7 @@ export async function createFirebaseStore(config) {
           tx.set(ref, next);
           tx.set(auditRef(hid), auditData('food.update', id));
         });
-      } catch (err) { throw mapError(err); }
+      } catch (err) { throw await lostRace(err, ref, expectedVersion); }
     },
     async deleteFood(hid, id, expectedVersion) {
       need(); const ref = doc(db, 'households', hid, 'foodEntries', id);
@@ -437,10 +471,13 @@ export async function createFirebaseStore(config) {
           if (!snap.exists()) throw new ConflictError('This entry no longer exists.');
           const cur = snap.data();
           if (cur.version !== expectedVersion) throw new ConflictError();
-          tx.set(ref, { ...cur, householdId: hid, deleted: true, version: cur.version + 1, updatedAt: serverTimestamp() });
+          const next = { ...cur, householdId: hid, deleted: true, version: cur.version + 1, updatedAt: serverTimestamp() };
+          // Share weights written outside the app (not 1..20) are refused by the rules; do not let them block the delete.
+          if (next.weights && !Object.values(next.weights).every(v => Number.isInteger(v) && v >= 1 && v <= MAX_WEIGHT)) delete next.weights;
+          tx.set(ref, next);
           tx.set(auditRef(hid), auditData('food.delete', id));
         });
-      } catch (err) { throw mapError(err); }
+      } catch (err) { throw await lostRace(err, ref, expectedVersion); }
     },
 
     // Personal meal ticks (private to the signed-in user): users/{uid}/meals/{YYYY-MM-DD}. One small document per day.
@@ -448,7 +485,7 @@ export async function createFirebaseStore(config) {
     subscribeMeals(cb, onError) {
       need();
       return onSnapshot(collection(db, 'users', user.uid, 'meals'), { includeMetadataChanges: true }, s => {
-        const list = s.docs.map(d => { const x = d.data(); return { date: d.id, afternoon: x.afternoon === true, evening: x.evening === true }; });
+        const list = s.docs.map(d => { const x = d.data(); return { date: d.id, afternoon: x.afternoon === true, evening: x.evening === true, pending: d.metadata.hasPendingWrites }; });
         cb(list, { pending: s.metadata.hasPendingWrites, fromCache: s.metadata.fromCache });
       }, e => onError && onError(mapError(e)));
     },
@@ -470,7 +507,7 @@ export async function createFirebaseStore(config) {
           tx.set(ref, { householdId: hid, category, month, ...clean, version: (cur ? cur.version : 0) + 1, updatedBy: user.uid, updatedAt: serverTimestamp() });
           tx.set(auditRef(hid), auditData('bill.save', month + '/' + category));
         });
-      } catch (err) { throw mapError(err); }
+      } catch (err) { throw await lostRace(err, ref, expectedVersion); }
     },
   };
 }

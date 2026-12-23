@@ -2,8 +2,14 @@
 [data-screen][hidden]{display:none!important}
 /* Top bar with the menu button, and the side drawer it opens. */
 :root{--topbar-h:54px}
-html{scroll-padding-top:calc(var(--topbar-h) + 76px)}
+/* Jump targets land below the top bar and the sticky month bar. Set on the targets, not as scroll-padding on <html>:
+   that also made the browser scroll the page when the sticky Month select itself was tapped. */
+#historySection,.tracker,#rentHeading,#elecHeading,#actHeading,#otherHeading{scroll-margin-top:calc(var(--topbar-h) + 76px)}
+/* The same for controls reached with the keyboard going up the page. Not the Month select, which is in the sticky bar. */
+.app :is(input,button,a,textarea,summary,select:not(#month)){scroll-margin-top:calc(var(--topbar-h) + 76px)}
 body{padding-top:var(--topbar-h)}
+/* Read by screen readers, not drawn. */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 body.menu-open{overflow:hidden}
 .menu-bar{position:fixed;left:0;right:0;top:0;height:var(--topbar-h);z-index:40;display:flex;align-items:center;gap:8px;padding:0 10px;background:#fff;border-bottom:1px solid var(--border)}
 .menu-btn{font:inherit;font-size:22px;line-height:1;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--text);cursor:pointer}
@@ -12,15 +18,17 @@ body.menu-open{overflow:hidden}
 .menu-backdrop{position:fixed;inset:0;z-index:60;background:rgba(10,30,20,.42)}
 .menu-drawer{position:fixed;left:0;top:0;bottom:0;z-index:61;width:min(280px,84vw);overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:10px 0 30px rgba(0,0,0,.2);padding:14px 10px calc(14px + env(safe-area-inset-bottom));transform:translateX(-110%);visibility:hidden;transition:transform .18s ease,visibility 0s linear .18s}
 .menu-drawer.open{transform:none;visibility:visible;transition:transform .18s ease}
-.menu-head{padding:6px 12px 10px;border-bottom:1px solid #edf1ee}
+.menu-head{position:relative;padding:6px 52px 10px 12px;border-bottom:1px solid #edf1ee;min-height:54px}
+.menu-close{position:absolute;top:2px;right:0;font:inherit;font-size:18px;line-height:1;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--text);cursor:pointer}
+.menu-close:hover{background:#f2f7f4}
 .menu-head strong{display:block;font-size:19px}
 .menu-sub{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .menu-group h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 12px 4px}
 .menu-list{list-style:none;margin:0;padding:0}
 .menu-link{display:flex;align-items:center;gap:14px;min-height:46px;padding:8px 12px;border-radius:12px;font-size:15px;font-weight:650;color:var(--text);text-decoration:none}
-.menu-link .menu-ico{font-size:19px;line-height:1;width:24px;text-align:center}
+.menu-link .menu-ico{flex:none;width:1.4em;font-size:19px;line-height:1;text-align:center}
 .menu-link:hover{background:#f2f7f4}
-.menu-link:focus-visible,.menu-btn:focus-visible{outline:3px solid #8fd1ae;outline-offset:1px}
+.menu-link:focus-visible,.menu-btn:focus-visible,.menu-close:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
 .menu-link[aria-current="page"]{background:#e8f5ed;color:var(--primary)}
 
 .wk{background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;box-shadow:0 10px 30px rgba(20,50,35,.08)}
@@ -28,7 +36,7 @@ body.menu-open{overflow:hidden}
 .wk-head h2{margin:0;font-size:16px;text-align:center;flex:1}
 .wk-nav{font:inherit;min-width:44px;min-height:44px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);font-weight:700;cursor:pointer}
 .wk-nav:hover{border-color:var(--primary)}
-.wk-nav:focus-visible{outline:3px solid #8fd1ae;outline-offset:2px}
+.wk-nav:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .wk-row{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #edf1ee}
 .wk-row.header{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#fafcfb}
 .wk-day{font-weight:650}.wk-date{display:block;font-size:12px;font-weight:500;color:var(--muted)}

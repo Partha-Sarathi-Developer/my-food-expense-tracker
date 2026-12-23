@@ -917,3 +917,57 @@ test('settings: a switched-off menu refuses new entries from everyone and leaves
   await assertFails(setDoc(doc(as('alice'), 'households', H, 'months', '2027-03', 'bills', 'act'), bill('act', { month: '2027-03', updatedBy: 'alice' })));
   await assertSucceeds(rentBill(as('alice'), 'rent', 'alice'));
 });
+
+// ---------- rules v8 ----------
+test('access: view-only food still lets a person save their own meal ticks; hidden or switched off does not', async () => {
+  const tick = () => ({ date: '2026-12-08', month: '2026-12', afternoon: true, evening: false, updatedAt: serverTimestamp() });
+  await seedMember('ravi', MODS({ food: 'view' }));
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'users', 'ravi'), { householdId: H }); });
+  const ref = () => doc(as('ravi'), 'users', 'ravi', 'meals', '2026-12-08');
+  await assertSucceeds(setDoc(ref(), tick()));
+  await assertSucceeds(setDoc(ref(), { ...tick(), afternoon: false }));
+  await assertFails(setDoc(doc(as('ravi'), 'households', H, 'foodEntries', 'v1'), food({ createdBy: 'ravi', paidBy: 'ravi', participants: ['ravi'] })));   // shared food stays view only
+  await setMenus({ food: false });
+  await assertFails(setDoc(ref(), tick()));
+  await setMenus({});
+  await updateDoc(mref(as('owner'), 'ravi'), { modules: MODS({ food: 'off' }) });
+  await assertFails(setDoc(ref(), tick()));
+});
+
+test('members: a returning person needs a text display name of 1 to 60 characters', async () => {
+  const rejoin = displayName => { const db = as('bob'); const b = writeBatch(db);
+    b.update(doc(db, 'households', H, 'invites', 'goodcode'), { used: true, usedBy: 'bob' });
+    b.update(mref(db, 'bob'), { status: 'active', role: 'member', inviteCode: 'goodcode', displayName }); return b.commit(); };
+  for (const bad of [12345, { first: 'B' }, ['Bob'], true, null, '', 'x'.repeat(61)]) await assertFails(rejoin(bad));
+  await assertSucceeds(rejoin('Bob again'));
+});
+
+test('members: the owner can remove people but cannot put anyone back without their invite', async () => {
+  const bob = () => mref(as('owner'), 'bob');
+  await assertFails(updateDoc(bob(), { status: 'active' }));
+  await assertFails(updateDoc(bob(), { status: 'active', removedAt: serverTimestamp() }));
+  await assertFails(updateDoc(bob(), { status: 'banana' }));
+  await assertFails(getDoc(doc(as('bob'), 'households', H)));
+  await assertSucceeds(updateDoc(mref(as('owner'), 'alice'), { status: 'removed', removedAt: serverTimestamp() }));
+});
+
+test('weights: only whole numbers from 1 to 20, on food and bills', async () => {
+  const a = as('alice');
+  const entry = (id, w) => setDoc(doc(a, 'households', H, 'foodEntries', id), food({ weights: { alice: 1, owner: w } }));
+  let i = 0;
+  for (const bad of [0, -1, 21, 1000000, 1.5, 'x', true, null]) await assertFails(entry('bad' + i++, bad));
+  await assertSucceeds(entry('low', 1));
+  await assertSucceeds(entry('high', 20));
+  await assertFails(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { weights: { owner: 1000000 } })));
+  await assertSucceeds(setDoc(doc(a, 'households', H, 'months', '2026-12', 'bills', 'rent'), bill('rent', { weights: { owner: 20 } })));
+});
+
+test('weights: an entry that already holds bad weights can still be deleted by dropping them', async () => {
+  await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'households', H, 'foodEntries', 'junk'), { ...food({ weights: { owner: 1000000 } }), createdAt: Timestamp.now(), updatedAt: Timestamp.now() }); });
+  const ref = doc(as('owner'), 'households', H, 'foodEntries', 'junk');
+  const cur = (await getDoc(ref)).data();
+  const gone = { ...cur, deleted: true, version: 2, updatedAt: serverTimestamp() };
+  await assertFails(setDoc(ref, gone));
+  const { weights, ...clean } = gone;          // what store-firebase deleteFood writes
+  await assertSucceeds(setDoc(ref, clean));
+});

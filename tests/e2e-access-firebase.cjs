@@ -2,6 +2,8 @@
 // Two browsers (owner, tenant) sign in through the Auth emulator; the owner changes access in the UI and the tenant's phone
 // follows live. Then the tenant's own ID token is used for direct REST calls, to prove the server refuses what the UI hides.
 // Needs: site on http://localhost:8765/, playwright-core, Java 17+. Run: npm run test:access
+const fs = require('fs');
+const path = require('path');
 const { chromium } = require('playwright-core');
 const { clickMenu, menuHas } = require('./menu-helper.cjs');
 const URL = process.env.BASE || 'http://localhost:8765/';
@@ -10,9 +12,14 @@ const FS = `http://127.0.0.1:8181/v1/projects/${P}/databases/(default)/documents
 let pass = 0, fail = 0;
 const ck = (n, ok, x) => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const emulatorInit = () => { window.__HH_EMULATOR__ = { host: '127.0.0.1', firestorePort: 8181, authPort: 9099 }; };
+const emulatorInit = () => {
+  window.__HH_EMULATOR__ = { host: '127.0.0.1', firestorePort: 8181, authPort: 9099 };
+  window.__denied = []; addEventListener('screen-denied', e => window.__denied.push(e.detail.id));
+};
 const until = async (p, fn, arg, ms = 8000) => { try { await p.waitForFunction(fn, arg, { timeout: ms }); return true; } catch (e) { return false; } };
 
+// Set RULES_FILE to run against other rules, e.g. the ones still published while a new version waits to be.
+const RULES = fs.readFileSync(process.env.RULES_FILE || path.join(__dirname, '..', 'firestore.rules'), 'utf8');
 async function clearEmulators() {
   await fetch(`http://127.0.0.1:8181/emulator/v1/projects/${P}/databases/(default)/documents`, { method: 'DELETE' });
   await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${P}/accounts`, { method: 'DELETE' });
@@ -20,6 +27,9 @@ async function clearEmulators() {
 async function openPage(b, name, errs) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 900 } });
   await ctx.addInitScript(emulatorInit);
+  // Lets the test call the real store directly (window.__store).
+  const src = fs.readFileSync(path.join(__dirname, '..', 'household', 'store.js'), 'utf8');
+  await ctx.route('**/household/store.js', route => route.fulfill({ contentType: 'text/javascript', body: src.replace('return await createFirebaseStore(', 'return window.__store = await createFirebaseStore(') }));
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(name + ': ' + e.message)); p.on('dialog', d => d.accept());
   return p;
 }
@@ -43,6 +53,8 @@ const menuVisible = menuHas;
 
 (async () => {
   await clearEmulators();
+  const loaded = await fetch(`http://127.0.0.1:8181/emulator/v1/projects/${P}:securityRules`, { method: 'PUT', body: JSON.stringify({ rules: { files: [{ content: RULES }] } }) });
+  if (!loaded.ok) throw new Error('could not load rules: HTTP ' + loaded.status);
   const b = await chromium.launch({ channel: 'msedge', headless: true }); const errs = [];
 
   console.log('== owner creates the household in the real backend');
@@ -54,6 +66,19 @@ const menuVisible = menuHas;
   ck('owner food entry saved in Firestore', await until(O, () => /Owner groceries/.test(document.getElementById('foodList').innerText)));
   { const t0 = Date.now(); await until(O, () => document.querySelector('#fAmount').value === '' && !window.__x); console.log('food save settled in ' + (Date.now() - t0) + ' ms'); } await O.click('#tab-bills'); await O.fill('#b-rent-total', '9000'); await O.locator('.hh-bill[data-cat=rent] [data-f=save]').click();
   ck('owner rent saved in Firestore', await until(O, () => /9,?000/.test(document.querySelector('.hh-bill[data-cat=rent] [data-f=meta]').innerText) || /Saved by/.test(document.querySelector('.hh-bill[data-cat=rent] [data-f=meta]').innerText)));
+  console.log('== changing the month or reloading leaves you on the screen you were on');
+  const stays = async id => { await sleep(2500); const s = await O.evaluate(() => ({ screen: document.body.getAttribute('data-screen'), denied: window.__denied.join() })); return { ok: s.screen === id && !s.denied, info: JSON.stringify(s) }; };
+  const months = await O.evaluate(() => [...document.querySelector('#month').options].map(o => o.value));
+  for (const id of ['food', 'rent', 'electricity', 'act']) {
+    await clickMenu(O, id); await sleep(500); await O.evaluate(() => { window.__denied = []; });
+    await O.selectOption('#month', months[1]); const s = await stays(id); ck('month change on ' + id + ' stays there', s.ok, s.info);
+    await O.selectOption('#month', months[0]); await sleep(1000);
+  }
+  for (const id of ['food', 'rent']) {
+    await clickMenu(O, id); await sleep(500); await O.reload(); await O.waitForSelector('#hhMembers', { state: 'attached' });
+    const s = await stays(id); ck('reload on ' + id + ' stays there', s.ok, s.info);
+  }
+  await clickMenu(O, 'household');
   await O.selectOption('#hhInvitePreset', 'bills-only'); await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
   const link = await O.inputValue('#hhInviteLink');
 
@@ -134,6 +159,60 @@ const menuVisible = menuHas;
   await O.click('[data-remove]'); 
   ck('removed tenant is told they are no longer a member', await until(T, () => /no longer a member/i.test(document.getElementById('household').textContent)));
   const fe4 = await rest(tk.token, 'GET', `households/${hidv}/months/${m}/bills/rent`); ck('REST: removed tenant loses even the bills', fe4.status === 403, 'HTTP ' + fe4.status);
+
+  console.log('== after leaving one household: download and delete still work in the next');
+  await clickMenu(O, 'household'); await O.click('#hhNewHH'); await O.fill('#hhHName', 'Flat 9'); await O.click('#hhCreate');
+  await O.waitForFunction(() => { const h = document.querySelector('#hhName2'); return !!h && h.textContent === 'Flat 9'; });
+  await O.selectOption('#hhInvitePreset', 'everything'); await O.click('#hhAddRoommate'); await O.waitForSelector('#hhInviteLink');
+  const link2 = await O.inputValue('#hhInviteLink');
+  await T.goto(link2 + '&env=production'); await T.waitForSelector('#hhAcceptJoin'); await T.click('#hhAcceptJoin'); await T.waitForSelector('#hhMembers');
+  const hid9 = await T.evaluate(() => window.__store.getMyHouseholdId());
+  const admin = async p => { const r = await fetch(FS + '/' + p, { headers: { Authorization: 'Bearer owner' } }); return r.ok ? r.json() : null; };
+  const membership = async () => { const d = await admin('households/' + hid9 + '/members/' + tk.uid); return d && d.fields.status.stringValue; };
+  const mealCount = async () => (((await admin('users/' + tk.uid + '/meals')) || {}).documents || []).length;
+  await clickMenu(T, 'food'); await T.locator('#weekView .wk-row:not(.header) input').first().check();
+  ck('tenant has a meal tick stored', !!(await until(T, () => /Synced to your account/.test(document.querySelector('#mealSync').textContent))) && (await mealCount()) === 1);
+  await clickMenu(T, 'household');
+  const download = T.waitForEvent('download', { timeout: 10000 }).catch(() => null);
+  await T.click('#hhExport');
+  const file = await download;
+  const data = file ? JSON.parse(fs.readFileSync(await file.path(), 'utf8')) : null;
+  ck('Download my data works after having been removed from a household', !!data, data ? '' : await T.locator('#hhAcctErr').textContent());
+  ck('it covers the current household and names the old one without its data', !!data && data.households.some(h => h.id === hid9 && h.name === 'Flat 9') && data.households.some(h => h.id === hidv && h.membership === null) && data.meals.length === 1, data && JSON.stringify(data.households.map(h => [h.name, !!h.membership])));
+
+  console.log('== deleting with an old sign-in changes nothing');
+  // Make the freshly refreshed ID token say the sign-in was an hour ago (emulator tokens are unsigned).
+  const old = jwt => { const [h, p, s] = jwt.split('.'); const c = JSON.parse(Buffer.from(p, 'base64url')); c.auth_time = c.iat - 3600; return [h, Buffer.from(JSON.stringify(c)).toString('base64url'), s].join('.'); };
+  const tokens = /securetoken\.googleapis\.com/;
+  await T.context().route(tokens, async route => { const r = await route.fetch(); const j = await r.json(); for (const k of ['id_token', 'access_token']) if (j[k]) j[k] = old(j[k]); await route.fulfill({ response: r, json: j }); });
+  await T.click('#hhDeleteAcct');
+  ck('asks to sign in again, and the message is on screen', await until(T, () => /sign out, sign in again/i.test((document.querySelector('#hhAcctErr') || {}).textContent || '')));
+  ck('membership, pointer and meal ticks are all still there', (await membership()) === 'active' && !!(await admin('users/' + tk.uid)) && (await mealCount()) === 1);
+
+  console.log('== deleting with a recent sign-in');
+  await T.context().unroute(tokens);
+  await T.click('#hhDeleteAcct');
+  ck('account is deleted (back to sign in)', await until(T, () => !!document.querySelector('#hhSignIn'), null, 20000));
+  const accounts = await (await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${P}/accounts:batchGet?maxResults=100`, { headers: { Authorization: 'Bearer owner' } })).json();
+  ck('server: account, pointer and meals gone, membership marked removed', !(accounts.users || []).some(u => u.localId === tk.uid) && !(await admin('users/' + tk.uid)) && (await mealCount()) === 0 && (await membership()) === 'removed');
+
+  console.log('== two saves made from the same version');
+  const race = await O.evaluate(async () => {
+    const s = window.__store, me = s.getUser().uid, hid = await s.getMyHouseholdId(), who = { paidBy: me, participants: [me] };
+    const outcome = async calls => (await Promise.allSettled(calls)).map(r => (r.status === 'fulfilled' ? 'saved' : r.reason.code)).sort().join();
+    await s.saveBill(hid, '2027-05', 'water', { ...who, totalPaise: 50 }, 0);
+    const bill = await outcome([1, 2, 3].map(i => s.saveBill(hid, '2027-05', 'water', { ...who, totalPaise: i * 100 }, 1)));
+    const id = await s.addFood(hid, { ...who, date: '2027-05-03', amountPaise: 100 });
+    const food = await outcome([2, 3, 4].map(i => s.updateFood(hid, id, 1, { amountPaise: i * 100 })));
+    const del = await outcome([1, 2, 3].map(() => s.deleteFood(hid, id, 2)));
+    return { bill, food, del };
+  });
+  for (const [what, got] of Object.entries(race)) ck(what + ': one wins, the others are told it was changed by someone else', got === 'conflict,conflict,saved', got);
+
+  console.log('== blocked sign-in pop-up away from the sign-in domain');
+  const P2 = await openPage(b, 'popup', errs); await P2.addInitScript(() => { window.open = () => null; });
+  await P2.goto(URL + '?env=production#household'); await P2.waitForSelector('#hhSignIn'); const at = P2.url(); await P2.click('#hhSignIn');
+  ck('says to allow pop-ups instead of a redirect that cannot work', (await until(P2, () => /Allow pop-ups/.test((document.querySelector('#hhErr') || {}).textContent || ''))) && P2.url() === at, P2.url());
 
   console.log('== errors');
   ck('no page errors on any device', errs.length === 0, errs.join(' | ')); 
